@@ -11,8 +11,8 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: ["icons/icon-192.png", "icons/icon-512.png"],
       manifest: {
-        name: "Collezione Videoludica",
-        short_name: "Collezione",
+        name: "Ludotheque",
+        short_name: "Ludotheque",
         description: "Dashboard per la mia collezione di videogiochi",
         theme_color: "#020617",
         background_color: "#020617",

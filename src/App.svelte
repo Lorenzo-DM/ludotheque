@@ -30,7 +30,7 @@
 
   $effect(() => {
     const t = tabs.find((x) => x.id === tab);
-    document.title = `${t?.label} — Collezione`;
+    document.title = `${t?.label} — Ludotheque`;
   });
 
   const conteggi = live(async () => ({
