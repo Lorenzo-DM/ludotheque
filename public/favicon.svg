@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <defs>
+    <linearGradient id="ludoGrad" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6366f1"/>
+      <stop offset="100%" stop-color="#4338ca"/>
+    </linearGradient>
+  </defs>
+  <!-- Background rounded squircle -->
+  <rect width="32" height="32" rx="8" fill="url(#ludoGrad)"/>
+  
+  <!-- Subtle inner border -->
+  <rect x="0.5" y="0.5" width="31" height="31" rx="7.5" stroke="rgba(255,255,255,0.2)" fill="none"/>
+
+  <!-- Minimal Game Controller SVG -->
+  <path d="M8.5 22h15a3 3 0 0 0 2.8-4l-1.8-5.3A3 3 0 0 0 21.7 11H10.3a3 3 0 0 0-2.8 1.7L5.7 18a3 3 0 0 0 2.8 4Z" 
+        stroke="#ffffff" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- D-Pad -->
+  <path d="M10 16.5h3.5m-1.75-1.75v3.5" stroke="#ffffff" stroke-width="1.75" stroke-linecap="round"/>
+  <!-- Action Buttons -->
+  <circle cx="19.5" cy="16.5" r="1" fill="#ffffff"/>
+  <circle cx="22.5" cy="15" r="1" fill="#ffffff"/>
+</svg>
