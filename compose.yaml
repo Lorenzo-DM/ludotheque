@@ -1,0 +1,25 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: game-collection-dashboard
+    restart: unless-stopped
+    expose:
+      - "80" # Nessuna porta esposta sull'host: Traefik comunica via rete Docker interna
+    networks:
+      - traefik-net
+    labels:
+      - "traefik.enable=true"
+      # Sostituisci 'collezione.tuodominio.it' con il tuo host effettivo
+      - "traefik.http.routers.game-collection.rule=Host(`collezione.local`)"
+      - "traefik.http.routers.game-collection.entrypoints=websecure"
+      - "traefik.http.routers.game-collection.tls=true"
+      - "traefik.http.routers.game-collection.tls.certresolver=letsencrypt" # o il tuo resolver certificati
+      - "traefik.http.services.game-collection.loadbalancer.server.port=80"
+    volumes:
+      - ./data:/usr/share/nginx/html/data:ro
+
+networks:
+  traefik-net:
+    external: true # Si aggancia alla rete Docker del tuo Traefik esistente (es. traefik-net, proxy, web, ecc.)

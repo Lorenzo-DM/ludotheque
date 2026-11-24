@@ -1,0 +1,20 @@
+# Dipendenze e build
+node_modules
+dist
+dev-dist
+.vite
+
+# File di sistema e log
+.DS_Store
+*.local
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# File di dati personali / backup locali (opzionale, esclude file sensibili)
+data/*.ods
+data/*.xlsx
+data/*.json
+data/*.gcenc
+!data/.gitkeep

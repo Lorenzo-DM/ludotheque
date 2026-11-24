@@ -1,0 +1,197 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-base: #06080d;
+  --text-main: #f1f5f9;
+  --text-muted: #94a3b8;
+  --glass-bg: rgba(13, 17, 25, 0.65);
+  --glass-subtle: rgba(15, 23, 42, 0.35);
+  --glass-border: rgba(255, 255, 255, 0.07);
+  --campo-bg: rgba(8, 12, 20, 0.7);
+  --dialog-bg: rgba(11, 15, 23, 0.94);
+  --dialog-backdrop: rgba(3, 7, 18, 0.75);
+}
+
+:root.light {
+  --bg-base: #f8fafc;
+  --text-main: #0f172a;
+  --text-muted: #64748b;
+  --glass-bg: rgba(255, 255, 255, 0.85);
+  --glass-subtle: rgba(241, 245, 249, 0.8);
+  --glass-border: rgba(15, 23, 42, 0.08);
+  --campo-bg: rgba(255, 255, 255, 0.95);
+  --dialog-bg: rgba(255, 255, 255, 0.98);
+  --dialog-backdrop: rgba(15, 23, 42, 0.4);
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+  background-color: var(--bg-base);
+}
+
+body {
+  background-color: var(--bg-base);
+  color: var(--text-main);
+  background-attachment: fixed;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  @apply antialiased transition-colors duration-200;
+}
+
+/* Sfumature di sfondo adattive */
+:root:not(.light) body {
+  background-image: 
+    radial-gradient(ellipse 80% 50% at 50% -20%, rgba(99, 102, 241, 0.12), transparent),
+    radial-gradient(ellipse 60% 40% at 90% 15%, rgba(56, 189, 248, 0.04), transparent),
+    radial-gradient(ellipse 50% 50% at 10% 80%, rgba(139, 92, 246, 0.04), transparent);
+}
+
+:root.light body {
+  background-image: 
+    radial-gradient(ellipse 80% 50% at 50% -20%, rgba(99, 102, 241, 0.08), transparent),
+    radial-gradient(ellipse 60% 40% at 90% 15%, rgba(14, 165, 233, 0.05), transparent);
+}
+
+@layer components {
+  /* Pannelli con Glassmorphism adattivi */
+  .glass-panel {
+    background: var(--glass-bg);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--glass-border);
+    box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.08);
+  }
+
+  .glass-panel-subtle {
+    background: var(--glass-subtle);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--glass-border);
+  }
+
+  .card {
+    background: var(--glass-bg);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--glass-border);
+    box-shadow: 0 4px 15px -2px rgba(0, 0, 0, 0.06);
+    @apply rounded-xl p-3.5 transition-all duration-200;
+  }
+
+  /* Campi input */
+  .campo {
+    background: var(--campo-bg);
+    border: 1px solid var(--glass-border);
+    color: var(--text-main);
+    @apply rounded-lg px-3 py-1.5 text-xs outline-none transition-all duration-150 placeholder:text-slate-400 focus:border-indigo-500/80 focus:ring-1 focus:ring-indigo-500/50 disabled:opacity-50;
+  }
+
+  /* Pulsanti */
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium tracking-wide transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50;
+  }
+  
+  .btn-primario {
+    background: linear-gradient(180deg, #6366f1 0%, #4f46e5 100%);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    @apply text-white border border-indigo-400/30 hover:brightness-110;
+  }
+
+  .btn-secondario {
+    background: var(--glass-subtle);
+    border: 1px solid var(--glass-border);
+    color: var(--text-main);
+    @apply hover:bg-slate-500/10;
+  }
+
+  .btn-successo {
+    background: linear-gradient(180deg, #10b981 0%, #059669 100%);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    @apply text-white border border-emerald-400/30 hover:brightness-110;
+  }
+
+  .btn-pericolo {
+    background: rgba(239, 68, 68, 0.1);
+    border: 1px solid rgba(239, 68, 68, 0.25);
+    @apply text-rose-500 hover:bg-rose-500 hover:text-white hover:border-transparent;
+  }
+
+  .btn-icona {
+    @apply inline-grid size-7 place-items-center rounded-lg text-slate-400 transition hover:bg-slate-500/10 hover:text-slate-700 dark:hover:text-slate-200 focus-visible:outline-1 focus-visible:outline-indigo-400 active:scale-95;
+  }
+
+  /* Badge di stato */
+  .badge {
+    @apply inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium tracking-tight;
+  }
+  .badge-piattaforma {
+    background: rgba(99, 102, 241, 0.12);
+    border: 1px solid rgba(99, 102, 241, 0.25);
+    color: #4f46e5;
+  }
+  .dark .badge-piattaforma {
+    color: #a5b4fc;
+  }
+
+  .badge-attivo {
+    background: rgba(16, 185, 129, 0.1);
+    border: 1px solid rgba(16, 185, 129, 0.25);
+    color: #059669;
+  }
+  .dark .badge-attivo {
+    color: #6ee7b7;
+  }
+
+  .badge-neutro {
+    background: var(--glass-subtle);
+    border: 1px solid var(--glass-border);
+    color: var(--text-muted);
+  }
+
+  /* Dialog modale glassmorphic */
+  .dialogo {
+    background: var(--dialog-bg);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    border: 1px solid var(--glass-border);
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+    color: var(--text-main);
+    @apply m-auto max-h-[calc(100dvh-2rem)] w-[min(38rem,calc(100%-1.5rem))] overflow-y-auto rounded-2xl p-0;
+  }
+}
+
+/* Scroll e Backdrop */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: var(--dialog-backdrop);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.2);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
