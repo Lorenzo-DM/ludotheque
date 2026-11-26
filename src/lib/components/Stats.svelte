@@ -5,6 +5,7 @@
   import { byPlatform, getSummary, spendingByYear } from "../stats";
   import { formatCurrency } from "../format";
   import { currentTheme } from "../theme.svelte";
+  import { currentLocale, t } from "../i18n.svelte";
   import Icon, { type IconName } from "./Icon.svelte";
   import type { Game, Collector, Console, WishlistItem } from "../types";
 
@@ -24,17 +25,17 @@
   const wishlistBudget = $derived(wishlistArr.reduce((s, w) => s + (w.maxPrice ?? 0), 0));
   const pct = (n: number, tot: number) => (tot ? `${Math.round((n / tot) * 100)}%` : "—");
 
-  const kpis: { label: string; value: string; note?: string; icon: IconName }[] = $derived([
-    { label: "Games", value: String(summary.totalTitles), icon: "games" },
-    { label: "Collectors", value: String(summary.totalCollectors), icon: "collectors" },
-    { label: "Consoles", value: String(summary.totalConsoles), icon: "consoles" },
-    { label: "Total Spent", value: formatCurrency(summary.totalSpend), icon: "stats" },
-    { label: "Avg Price", value: formatCurrency(summary.avgPrice), note: "across priced items", icon: "stats" },
-    { label: "Sealed", value: String(summary.sealed), note: pct(summary.sealed, summary.totalItems), icon: "shield" },
-    { label: "Complete", value: String(summary.complete), note: pct(summary.complete, summary.totalItems), icon: "check" },
-    { label: "Steelbooks", value: String(summary.steelbook), icon: "shield" },
-    { label: "Gifts", value: String(summary.gifts), icon: "dot" },
-    { label: "Wishlist", value: String(wishlistArr.length), note: wishlistBudget ? `budget ${formatCurrency(wishlistBudget)}` : undefined, icon: "wishlist" }
+  const kpis: { key: string; label: string; value: string; note?: string; icon: IconName }[] = $derived([
+    { key: "games", label: t("stats.kpi.games"), value: String(summary.totalTitles), icon: "games" },
+    { key: "collectors", label: t("stats.kpi.collectors"), value: String(summary.totalCollectors), icon: "collectors" },
+    { key: "consoles", label: t("stats.kpi.consoles"), value: String(summary.totalConsoles), icon: "consoles" },
+    { key: "totalSpent", label: t("stats.kpi.totalSpent"), value: formatCurrency(summary.totalSpend), icon: "stats" },
+    { key: "avgPrice", label: t("stats.kpi.avgPrice"), value: formatCurrency(summary.avgPrice), note: t("stats.kpi.avgPriceNote"), icon: "stats" },
+    { key: "sealed", label: t("stats.kpi.sealed"), value: String(summary.sealed), note: pct(summary.sealed, summary.totalItems), icon: "shield" },
+    { key: "complete", label: t("stats.kpi.complete"), value: String(summary.complete), note: pct(summary.complete, summary.totalItems), icon: "check" },
+    { key: "steelbooks", label: t("stats.kpi.steelbooks"), value: String(summary.steelbook), icon: "shield" },
+    { key: "gifts", label: t("stats.kpi.gifts"), value: String(summary.gifts), icon: "dot" },
+    { key: "wishlist", label: t("stats.kpi.wishlist"), value: String(wishlistArr.length), note: wishlistBudget ? t("stats.kpi.wishlistBudget", { amount: formatCurrency(wishlistBudget) }) : undefined, icon: "wishlist" }
   ]);
 
   const isDark = $derived(currentTheme.effective === "dark");
@@ -64,6 +65,7 @@
   }
 
   $effect(() => {
+    void currentLocale.value;
     Chart.defaults.color = textColor;
     Chart.defaults.borderColor = borderColor;
     Chart.defaults.font.family = "inherit";
@@ -72,7 +74,7 @@
       type: "bar",
       data: {
         labels: perPlatform.map((p) => p.platform),
-        datasets: [{ label: "Titles", data: perPlatform.map((p) => p.titles), backgroundColor: perPlatform.map((_, i) => chartColor(i)), borderRadius: 4 }]
+        datasets: [{ label: t("stats.chart.titles"), data: perPlatform.map((p) => p.titles), backgroundColor: perPlatform.map((_, i) => chartColor(i)), borderRadius: 4 }]
       },
       options: {
         indexAxis: "y",
@@ -87,6 +89,7 @@
   });
 
   $effect(() => {
+    void currentLocale.value;
     const withSpend = perPlatform.filter((p) => p.spend > 0);
     renderChart(canvasSpend, 1, {
       type: "doughnut",
@@ -103,14 +106,15 @@
   });
 
   $effect(() => {
+    void currentLocale.value;
     renderChart(canvasYear, 2, {
       type: "bar",
       data: {
         labels: perYear.years,
         datasets: [
-          { label: "Games", data: perYear.games, backgroundColor: "#818cf8", borderRadius: 3 },
-          { label: "Collectors", data: perYear.collectors, backgroundColor: "#f472b6", borderRadius: 3 },
-          { label: "Consoles", data: perYear.consoles, backgroundColor: "#34d399", borderRadius: 3 }
+          { label: t("stats.kpi.games"), data: perYear.games, backgroundColor: "#818cf8", borderRadius: 3 },
+          { label: t("stats.kpi.collectors"), data: perYear.collectors, backgroundColor: "#f472b6", borderRadius: 3 },
+          { label: t("stats.kpi.consoles"), data: perYear.consoles, backgroundColor: "#34d399", borderRadius: 3 }
         ]
       },
       options: {
@@ -129,13 +133,13 @@
 
 <div class="mb-4 flex items-center justify-between">
   <h2 class="text-sm font-semibold tracking-tight uppercase text-slate-800 dark:text-slate-300">
-    Statistics & Metrics
+    {t("stats.title")}
   </h2>
 </div>
 
 <!-- Compact High-Contrast KPI Cards -->
 <div class="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-  {#each kpis as k (k.label)}
+  {#each kpis as k (k.key)}
     <div class="card flex flex-col justify-between">
       <div class="flex items-center justify-between text-slate-500 dark:text-slate-400">
         <span class="text-[11px] font-semibold uppercase tracking-wider">{k.label}</span>
@@ -153,42 +157,42 @@
 
 {#if gamesArr.length === 0 && collectorsArr.length === 0 && consolesArr.length === 0}
   <div class="card py-12 text-center text-xs text-slate-500">
-    No data recorded yet. Add games or import from Backup to view charts.
+    {t("stats.empty")}
   </div>
 {:else}
   <div class="grid gap-3 lg:grid-cols-2">
     <section class="card">
-      <h3 class="mb-2 text-xs font-semibold tracking-wide text-slate-800 dark:text-slate-300 uppercase">Titles by platform</h3>
-      <div class="relative" style="height: {Math.max(180, perPlatform.length * 24 + 30)}px" role="img" aria-label="Titles by platform chart">
+      <h3 class="mb-2 text-xs font-semibold tracking-wide text-slate-800 dark:text-slate-300 uppercase">{t("stats.chart.titlesByPlatform")}</h3>
+      <div class="relative" style="height: {Math.max(180, perPlatform.length * 24 + 30)}px" role="img" aria-label={t("stats.chart.titlesByPlatformAria")}>
         <canvas bind:this={canvasDist}></canvas>
       </div>
     </section>
 
     <section class="card">
-      <h3 class="mb-2 text-xs font-semibold tracking-wide text-slate-800 dark:text-slate-300 uppercase">Game spending by platform</h3>
-      <div class="relative h-64" role="img" aria-label="Game spending by platform chart">
+      <h3 class="mb-2 text-xs font-semibold tracking-wide text-slate-800 dark:text-slate-300 uppercase">{t("stats.chart.spendingByPlatform")}</h3>
+      <div class="relative h-64" role="img" aria-label={t("stats.chart.spendingByPlatformAria")}>
         <canvas bind:this={canvasSpend}></canvas>
       </div>
     </section>
 
     {#if perYear.years.length}
       <section class="card lg:col-span-2">
-        <h3 class="mb-2 text-xs font-semibold tracking-wide text-slate-800 dark:text-slate-300 uppercase">Spending by purchase year</h3>
-        <div class="relative h-64" role="img" aria-label="Spending by year chart">
+        <h3 class="mb-2 text-xs font-semibold tracking-wide text-slate-800 dark:text-slate-300 uppercase">{t("stats.chart.spendingByYear")}</h3>
+        <div class="relative h-64" role="img" aria-label={t("stats.chart.spendingByYearAria")}>
           <canvas bind:this={canvasYear}></canvas>
         </div>
       </section>
     {/if}
 
     <section class="card overflow-x-auto lg:col-span-2">
-      <h3 class="mb-2 text-xs font-semibold tracking-wide text-slate-800 dark:text-slate-300 uppercase">Platform Summary</h3>
+      <h3 class="mb-2 text-xs font-semibold tracking-wide text-slate-800 dark:text-slate-300 uppercase">{t("stats.summary.title")}</h3>
       <table class="w-full text-xs">
         <thead class="border-b border-black/[0.06] dark:border-white/[0.06] text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400 tracking-wider">
           <tr>
-            <th class="py-2 pr-3 text-left">Platform</th>
-            <th class="px-3 py-2 text-right">Titles</th>
-            <th class="px-3 py-2 text-right">Total Spent</th>
-            <th class="py-2 pl-3 text-right">Avg Price</th>
+            <th class="py-2 pr-3 text-left">{t("stats.summary.platform")}</th>
+            <th class="px-3 py-2 text-right">{t("stats.summary.titles")}</th>
+            <th class="px-3 py-2 text-right">{t("stats.summary.totalSpent")}</th>
+            <th class="py-2 pl-3 text-right">{t("stats.summary.avgPrice")}</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-black/[0.04] dark:divide-white/[0.04]">

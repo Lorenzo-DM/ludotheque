@@ -1,11 +1,14 @@
-export const formatCurrency = (v: number | null | undefined) =>
-  v == null || Number.isNaN(v) ? "—" : v.toLocaleString("en-US", { style: "currency", currency: "EUR" });
+import { currentLocale, intlLocale, t } from "./i18n.svelte";
 
-/** Formats ISO "2024-03-12" as "2024-03-12" (leaves non-ISO values unchanged) */
+export const formatCurrency = (v: number | null | undefined) =>
+  v == null || Number.isNaN(v) ? "—" : v.toLocaleString(intlLocale(), { style: "currency", currency: "EUR" });
+
+/** Formats ISO "2024-03-12" according to the active locale (leaves non-ISO values unchanged) */
 export function formatDate(v: string | null | undefined): string {
   if (!v) return "—";
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v);
-  return m ? `${m[1]}-${m[2]}-${m[3]}` : v;
+  if (!m) return v;
+  return currentLocale.value === "it" ? `${m[3]}/${m[2]}/${m[1]}` : `${m[1]}-${m[2]}-${m[3]}`;
 }
 
 export const todayIso = () => {
@@ -17,9 +20,9 @@ export const todayIso = () => {
 export const normalizeText = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
 export function timeAgo(ts: number): string {
-  if (!ts) return "never";
+  if (!ts) return t("time.never");
   const days = Math.floor((Date.now() - ts) / 86_400_000);
-  if (days <= 0) return "today";
-  if (days === 1) return "yesterday";
-  return `${days} days ago`;
+  if (days <= 0) return t("time.today");
+  if (days === 1) return t("time.yesterday");
+  return t("time.daysAgo", { days });
 }
