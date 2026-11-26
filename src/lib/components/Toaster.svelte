@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { toasts, chiudiToast } from "../toast.svelte";
-  import Icona from "./Icona.svelte";
+  import { toasts, dismissToast } from "../toast.svelte";
+  import Icon from "./Icon.svelte";
 </script>
 
 <div
@@ -10,21 +10,21 @@
   {#each toasts as t (t.id)}
     <div
       class="pointer-events-auto flex max-w-sm items-center gap-2.5 rounded-lg px-3 py-2 text-xs shadow-xl border glass-panel transition-all
-        {t.tipo === 'errore' ? 'border-rose-500/40 text-rose-200 bg-rose-950/80' : t.tipo === 'ok' ? 'border-emerald-500/40 text-emerald-200 bg-emerald-950/80' : 'border-white/10 text-slate-200'}"
+        {t.type === 'error' ? 'border-rose-500/40 text-rose-200 bg-rose-950/80' : t.type === 'ok' ? 'border-emerald-500/40 text-emerald-200 bg-emerald-950/80' : 'border-white/10 text-slate-200'}"
     >
-      <Icona nome={t.tipo === 'errore' ? 'avviso' : t.tipo === 'ok' ? 'preso' : 'punto'} class="size-3.5 shrink-0 {t.tipo === 'errore' ? 'text-rose-400' : t.tipo === 'ok' ? 'text-emerald-400' : 'text-indigo-400'}" />
-      <span class="grow font-medium leading-tight">{t.testo}</span>
-      {#if t.azione}
+      <Icon name={t.type === "error" ? "warning" : t.type === "ok" ? "check" : "dot"} class="size-3.5 shrink-0 {t.type === 'error' ? 'text-rose-400' : t.type === 'ok' ? 'text-emerald-400' : 'text-indigo-400'}" />
+      <span class="grow font-medium leading-tight">{t.text}</span>
+      {#if t.action}
         <button
           type="button"
           class="font-semibold text-indigo-300 hover:text-indigo-200 underline underline-offset-2 ml-1"
-          onclick={() => { t.azione?.fn(); chiudiToast(t.id); }}
+          onclick={() => { t.action?.fn(); dismissToast(t.id); }}
         >
-          {t.azione.label}
+          {t.action.label}
         </button>
       {/if}
-      <button type="button" class="text-slate-400 hover:text-slate-200 ml-1 p-0.5 rounded" aria-label="Chiudi notifica" onclick={() => chiudiToast(t.id)}>
-        <Icona nome="chiudi" class="size-3" />
+      <button type="button" class="text-slate-400 hover:text-slate-200 ml-1 p-0.5 rounded" aria-label="Dismiss notification" onclick={() => dismissToast(t.id)}>
+        <Icon name="close" class="size-3" />
       </button>
     </div>
   {/each}

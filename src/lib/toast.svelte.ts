@@ -1,24 +1,24 @@
-// Notifiche brevi (es. "Eliminato · Annulla") mostrate dal componente Toaster.
+// Short notifications (e.g. "Deleted · Undo") displayed by the Toaster component.
 export interface Toast {
   id: number;
-  testo: string;
-  tipo: "info" | "ok" | "errore";
-  azione?: { label: string; fn: () => void };
+  text: string;
+  type: "info" | "ok" | "error";
+  action?: { label: string; fn: () => void };
 }
 
 export const toasts: Toast[] = $state([]);
-let prossimo = 0;
+let nextId = 0;
 
 export function toast(
-  testo: string,
-  opts: { tipo?: Toast["tipo"]; azione?: Toast["azione"]; durata?: number } = {}
+  text: string,
+  opts: { type?: Toast["type"]; action?: Toast["action"]; duration?: number } = {}
 ) {
-  const id = ++prossimo;
-  toasts.push({ id, testo, tipo: opts.tipo ?? "info", azione: opts.azione });
-  setTimeout(() => chiudiToast(id), opts.durata ?? (opts.azione ? 6000 : 3500));
+  const id = ++nextId;
+  toasts.push({ id, text, type: opts.type ?? "info", action: opts.action });
+  setTimeout(() => dismissToast(id), opts.duration ?? (opts.action ? 6000 : 3500));
 }
 
-export function chiudiToast(id: number) {
+export function dismissToast(id: number) {
   const i = toasts.findIndex((t) => t.id === id);
   if (i >= 0) toasts.splice(i, 1);
 }

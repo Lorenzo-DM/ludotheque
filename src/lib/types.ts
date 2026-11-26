@@ -1,81 +1,79 @@
-// Schema dati basato sulle colonne del foglio ODS originale.
-// Le checkbox (Sigillato, Completo, Steelbook, Regalo...) diventano boolean.
-// "Pagato" mantiene il valore in euro (null = non pagato / da definire).
+// Data schema based on the original spreadsheet columns.
+// Checkboxes (Sealed, Complete, Steelbook, Gift...) are stored as booleans.
+// "paid" keeps the value in euros (null = unpaid / unspecified).
 
-/** Campi comuni a tutte le righe salvate nel DB */
-export interface RigaBase {
-  id?: number; // chiave locale (auto-increment, diversa su ogni dispositivo)
-  uid?: string; // identità globale della riga, usata da sync e backup
-  ordine?: number; // posizione manuale (drag & drop)
-  eliminato?: boolean; // tombstone: le eliminazioni si propagano via sync
+/** Common fields for all rows stored in the database */
+export interface BaseRow {
+  id?: number; // local auto-increment key (unique per device)
+  uid?: string; // global row identity used for sync and backups
+  order?: number; // manual display order (drag & drop)
+  deleted?: boolean; // tombstone: deletions propagate via sync
   updatedAt: number; // epoch ms, last-write-wins
 }
 
-export interface Game extends RigaBase {
-  nome: string;
-  piattaforma: string;
-  sigillato: boolean;
-  completo: boolean;
+export interface Game extends BaseRow {
+  name: string;
+  platform: string;
+  sealed: boolean;
+  complete: boolean;
   steelbook: boolean;
-  regalo: boolean;
-  pagato: number | null; // €
-  acquistatoIl: string | null; // ISO yyyy-mm-dd
-  store?: string; // Origine/Negozio (Amazon, Vinted, Subito, GameStop, eBay...)
-  note: string;
+  gift: boolean;
+  paid: number | null; // €
+  purchasedAt: string | null; // ISO yyyy-mm-dd
+  store?: string; // Origin/Store (Amazon, Vinted, eBay, GameStop...)
+  notes: string;
 }
 
-export interface Collector extends RigaBase {
-  nome: string;
-  acquistataIl: string | null;
-  pagata: number | null; // €
-  sigillata: boolean;
-  completa: boolean;
-  piattaforma: string;
-  store: string; // Origine/Negozio
-  note: string;
+export interface Collector extends BaseRow {
+  name: string;
+  purchasedAt: string | null;
+  paid: number | null; // €
+  sealed: boolean;
+  complete: boolean;
+  platform: string;
+  store: string; // Origin/Store
+  notes: string;
 }
 
-export interface Console extends RigaBase {
-  nome: string;
-  acquistataIl: string | null;
-  pagata: number | null; // €
-  boxata: boolean;
-  sigillata: boolean;
-  store?: string; // Origine/Negozio
+export interface Console extends BaseRow {
+  name: string;
+  purchasedAt: string | null;
+  paid: number | null; // €
+  boxed: boolean;
+  sealed: boolean;
+  store?: string; // Origin/Store
   slug: string;
-  note: string;
+  notes: string;
 }
 
-export interface WishlistItem extends RigaBase {
-  nome: string;
-  piattaforma: string;
-  prezzoMax: number | null; // €
-  store?: string; // Negozio/Sito consigliato o monitorato
-  note: string;
+export interface WishlistItem extends BaseRow {
+  name: string;
+  platform: string;
+  maxPrice: number | null; // €
+  store?: string; // Recommended or monitored store/site
+  notes: string;
 }
 
-/** Piattaforme di partenza dal foglio "Statistiche" (estendibile) */
-export const PIATTAFORME = [
+/** Default platforms (extensible) */
+export const PLATFORMS = [
   "PS5", "PS4", "PS3", "PS2", "PS1", "PSP", "PS Vita",
-  "XBox Series", "XBox One", "XBox 360", "XBox",
+  "Xbox Series", "Xbox One", "Xbox 360", "Xbox",
   "Switch", "Switch 2", "Wii U", "Wii", "DS", "3DS", "GBA", "GBC", "GB",
-  "PC", "Steam Deck", "Altro"
+  "PC", "Steam Deck", "Other"
 ] as const;
 
-/** Origini / Negozi frequenti suggeriti */
-export const STORE_SUGGERITI = [
+/** Suggested stores / sources */
+export const SUGGESTED_STORES = [
   "Amazon",
-  "Vinted",
-  "Subito.it",
   "eBay",
+  "Vinted",
   "GameStop",
-  "MediaWorld",
-  "Unieuro",
-  "Mercatino dell'usato",
-  "Fiera / Evento",
-  "Privato / Scambio",
-  "Negozio fisico",
+  "Flea Market",
+  "Convention / Event",
+  "Private / Trade",
+  "Local Shop",
   "PlayStation Store",
   "Nintendo eShop",
-  "Steam"
+  "Steam",
+  "GOG"
 ] as const;

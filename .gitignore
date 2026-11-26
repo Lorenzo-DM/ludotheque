@@ -1,10 +1,10 @@
-# Dipendenze e build
+# Dependencies and build output
 node_modules
 dist
 dev-dist
 .vite
 
-# File di sistema e log
+# OS files and logs
 .DS_Store
 *.local
 *.log
@@ -12,7 +12,7 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# File di dati personali / backup locali (opzionale, esclude file sensibili)
+# Local personal data / backups (excluded from Git)
 data/*.ods
 data/*.xlsx
 data/*.json

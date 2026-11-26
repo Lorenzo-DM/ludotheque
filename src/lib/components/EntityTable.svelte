@@ -1,31 +1,30 @@
 <script lang="ts">
   import type { EntityConfig, FieldDef } from "../entities";
-  import { live, tabella, righeAttive, nuovoUid, nuovoTimestamp, eliminaSoft, ripristina, type RigaDb } from "../db";
-  import { PIATTAFORME, STORE_SUGGERITI } from "../types";
-  import { euro, dataIt, normalizza, oggiIso } from "../format";
+  import { live, getTable, activeRows, newUid, nowTimestamp, softDelete, restoreRow, type DbRow } from "../db";
+  import { PLATFORMS, SUGGESTED_STORES } from "../types";
+  import { formatCurrency, formatDate, normalizeText, todayIso } from "../format";
   import { toast } from "../toast.svelte";
-  import Icona from "./Icona.svelte";
+  import Icon from "./Icon.svelte";
 
   let { config }: { config: EntityConfig } = $props();
 
   // svelte-ignore state_referenced_locally
   const cfg = config;
-  const tab = tabella(cfg.tabella);
-  const idBase = `et-${cfg.tabella}`;
+  const tab = getTable(cfg.table);
+  const idBase = `et-${cfg.table}`;
 
-  const store = live(() => righeAttive(cfg.tabella));
-  const caricato = $derived($store !== undefined);
-  const righe = $derived($store ?? []);
+  const store = live(() => activeRows(cfg.table));
+  const loaded = $derived($store !== undefined);
+  const rows = $derived($store ?? []);
 
-  // Campi notevoli
-  const campoPiattaforma = cfg.fields.find((f) => f.key === "piattaforma");
-  const campoStore = cfg.fields.find((f) => f.key === "store");
-  const campoPrezzo = cfg.fields.find((f) => f.type === "number");
-  const campoData = cfg.fields.find((f) => f.type === "date");
-  const campiBool = cfg.fields.filter((f) => f.type === "bool");
-  const campiCercabili = cfg.fields.filter((f) => f.type !== "bool");
+  // Key fields
+  const platformField = cfg.fields.find((f) => f.key === "platform");
+  const priceField = cfg.fields.find((f) => f.type === "number");
+  const dateField = cfg.fields.find((f) => f.type === "date");
+  const boolFields = cfg.fields.filter((f) => f.type === "bool");
+  const searchableFields = cfg.fields.filter((f) => f.type !== "bool");
 
-  // Layout desktop vs mobile
+  // Desktop vs mobile layout
   const mq = matchMedia("(min-width: 768px)");
   let desktop = $state(mq.matches);
   $effect(() => {
@@ -34,39 +33,39 @@
     return () => mq.removeEventListener("change", f);
   });
 
-  function formatta(f: FieldDef, v: unknown): string {
-    if (f.type === "bool") return v ? "Sì" : "No";
-    if (f.type === "number") return euro(v as number | null);
-    if (f.type === "date") return dataIt(v as string | null);
+  function formatValue(f: FieldDef, v: unknown): string {
+    if (f.type === "bool") return v ? "Yes" : "No";
+    if (f.type === "number") return formatCurrency(v as number | null);
+    if (f.type === "date") return formatDate(v as string | null);
     return (v as string) || "—";
   }
 
-  // Piattaforme dinamiche
-  const conteggioPiattaforme = $derived.by(() => {
+  // Dynamic platforms
+  const platformCounts = $derived.by(() => {
     const m = new Map<string, number>();
-    for (const r of righe) if (r.piattaforma) m.set(r.piattaforma, (m.get(r.piattaforma) ?? 0) + 1);
+    for (const r of rows) if (r.platform) m.set(r.platform, (m.get(r.platform) ?? 0) + 1);
     return [...m.entries()].sort((a, b) => b[1] - a[1]);
   });
-  const opzioniPiattaforma = $derived([...new Set([...PIATTAFORME, ...conteggioPiattaforme.map(([p]) => p)])]);
+  const platformOptions = $derived([...new Set([...PLATFORMS, ...platformCounts.map(([p]) => p)])]);
 
-  // Negozi/Store dinamici usati nel DB + suggeriti
-  const opzioniStore = $derived.by(() => {
-    const m = new Set<string>(STORE_SUGGERITI);
-    for (const r of righe) if (r.store) m.add(r.store);
+  // Dynamic stores used in DB + suggested defaults
+  const storeOptions = $derived.by(() => {
+    const m = new Set<string>(SUGGESTED_STORES);
+    for (const r of rows) if (r.store) m.add(r.store);
     return [...m];
   });
 
-  // Filtri & ricerca
-  let ricerca = $state("");
-  let filtroPiattaforma = $state("");
-  const filtroAttivo = $derived(ricerca.trim() !== "" || filtroPiattaforma !== "");
+  // Filters & search
+  let search = $state("");
+  let platformFilter = $state("");
+  const filterActive = $derived(search.trim() !== "" || platformFilter !== "");
 
-  // Ordinamento
-  const sortKeyLS = `sort-${cfg.tabella}`;
+  // Sorting
+  const sortKeyLS = `sort-${cfg.table}`;
   let sortKey: string | null = $state(localStorage.getItem(sortKeyLS) || null);
   let sortDir: 1 | -1 = $state(localStorage.getItem(sortKeyLS + "-dir") === "-1" ? -1 : 1);
 
-  function impostaSort(key: string | null, dir: 1 | -1 = 1) {
+  function setSort(key: string | null, dir: 1 | -1 = 1) {
     sortKey = key;
     sortDir = dir;
     if (key) {
@@ -79,251 +78,251 @@
   }
 
   function toggleSort(f: FieldDef) {
-    if (sortKey !== f.key) impostaSort(f.key, 1);
-    else if (sortDir === 1) impostaSort(f.key, -1);
-    else impostaSort(null);
+    if (sortKey !== f.key) setSort(f.key, 1);
+    else if (sortDir === 1) setSort(f.key, -1);
+    else setSort(null);
   }
 
-  const vuoto = (v: unknown) => v == null || v === "";
+  const isEmpty = (v: unknown) => v == null || v === "";
 
-  const righeOrdinate = $derived(
-    [...righe].sort((a, b) => {
+  const sortedRows = $derived(
+    [...rows].sort((a, b) => {
       if (sortKey) {
         const va = a[sortKey];
         const vb = b[sortKey];
-        if (vuoto(va) || vuoto(vb)) return vuoto(va) === vuoto(vb) ? 0 : vuoto(va) ? 1 : -1;
+        if (isEmpty(va) || isEmpty(vb)) return isEmpty(va) === isEmpty(vb) ? 0 : isEmpty(va) ? 1 : -1;
         const c =
           typeof va === "string" || typeof vb === "string"
-            ? String(va).localeCompare(String(vb), "it", { numeric: true, sensitivity: "base" })
+            ? String(va).localeCompare(String(vb), "en", { numeric: true, sensitivity: "base" })
             : Number(va) - Number(vb);
         return c * sortDir;
       }
-      return (a.ordine ?? a.id ?? 0) - (b.ordine ?? b.id ?? 0);
+      return (a.order ?? a.id ?? 0) - (b.order ?? b.id ?? 0);
     })
   );
 
-  const righeFiltrate = $derived.by(() => {
-    const q = normalizza(ricerca.trim());
-    return righeOrdinate.filter(
+  const filteredRows = $derived.by(() => {
+    const q = normalizeText(search.trim());
+    return sortedRows.filter(
       (r) =>
-        (!filtroPiattaforma || r.piattaforma === filtroPiattaforma) &&
-        (!q || normalizza(campiCercabili.map((f) => formatta(f, r[f.key])).join(" ")).includes(q))
+        (!platformFilter || r.platform === platformFilter) &&
+        (!q || normalizeText(searchableFields.map((f) => formatValue(f, r[f.key])).join(" ")).includes(q))
     );
   });
 
-  const totaleFiltrato = $derived(
-    campoPrezzo ? righeFiltrate.reduce((s, r) => s + (Number(r[campoPrezzo.key]) || 0), 0) : 0
+  const filteredTotal = $derived(
+    priceField ? filteredRows.reduce((s, r) => s + (Number(r[priceField.key]) || 0), 0) : 0
   );
 
-  const riordinabile = $derived(sortKey === null && !filtroAttivo);
+  const reorderable = $derived(sortKey === null && !filterActive);
 
-  // Riordino Drag & Drop
+  // Drag & Drop reordering
   let dragId: number | null = $state(null);
-  let sopraId: number | null = $state(null);
+  let overId: number | null = $state(null);
 
-  async function salvaOrdine(ordinate: RigaDb[]) {
-    const ora = nuovoTimestamp();
-    const cambiate = ordinate.flatMap((r, i) => (r.id != null && r.ordine !== i ? [{ key: r.id, changes: { ordine: i, updatedAt: ora } }] : []));
-    if (cambiate.length) await tab.bulkUpdate(cambiate);
+  async function saveOrder(ordered: DbRow[]) {
+    const now = nowTimestamp();
+    const changed = ordered.flatMap((r, i) => (r.id != null && r.order !== i ? [{ key: r.id, changes: { order: i, updatedAt: now } }] : []));
+    if (changed.length) await tab.bulkUpdate(changed);
   }
 
-  function spostaDrag(fromId: number, toId: number) {
+  function moveDrag(fromId: number, toId: number) {
     if (fromId === toId) return;
-    const arr = [...righeOrdinate];
+    const arr = [...sortedRows];
     const from = arr.findIndex((r) => r.id === fromId);
     const to = arr.findIndex((r) => r.id === toId);
     if (from < 0 || to < 0) return;
-    const [spostata] = arr.splice(from, 1);
-    arr.splice(to, 0, spostata);
-    salvaOrdine(arr);
+    const [moved] = arr.splice(from, 1);
+    arr.splice(to, 0, moved);
+    saveOrder(arr);
   }
 
-  function sposta(id: number | undefined, dir: -1 | 1) {
-    const i = righeOrdinate.findIndex((r) => r.id === id);
+  function moveRow(id: number | undefined, dir: -1 | 1) {
+    const i = sortedRows.findIndex((r) => r.id === id);
     const j = i + dir;
-    if (i < 0 || j < 0 || j >= righeOrdinate.length) return;
-    const arr = [...righeOrdinate];
+    if (i < 0 || j < 0 || j >= sortedRows.length) return;
+    const arr = [...sortedRows];
     [arr[i], arr[j]] = [arr[j], arr[i]];
-    salvaOrdine(arr);
+    saveOrder(arr);
   }
 
-  // Modale Form
+  // Modal Form
   let dlg: HTMLDialogElement;
-  let inEditId: number | null = $state(null);
+  let editingId: number | null = $state(null);
   let form: Record<string, any> = $state({});
 
-  function campoVuoto(f: FieldDef) {
+  function emptyValue(f: FieldDef) {
     return f.type === "bool" ? false : f.type === "number" ? null : "";
   }
 
-  function apriNuovo() {
-    form = Object.fromEntries(cfg.fields.map((f) => [f.key, campoVuoto(f)]));
-    if (filtroPiattaforma && campoPiattaforma) form.piattaforma = filtroPiattaforma;
-    inEditId = null;
+  function openNew() {
+    form = Object.fromEntries(cfg.fields.map((f) => [f.key, emptyValue(f)]));
+    if (platformFilter && platformField) form.platform = platformFilter;
+    editingId = null;
     dlg.showModal();
   }
 
-  function apriEdit(r: RigaDb) {
+  function openEdit(r: DbRow) {
     form = { ...r };
-    inEditId = r.id ?? null;
+    editingId = r.id ?? null;
     dlg.showModal();
   }
 
-  async function salva(e: SubmitEvent) {
+  async function save(e: SubmitEvent) {
     e.preventDefault();
-    const dati: RigaDb = { ...$state.snapshot(form), updatedAt: nuovoTimestamp() };
+    const data: DbRow = { ...$state.snapshot(form), updatedAt: nowTimestamp() };
     for (const f of cfg.fields) {
-      const v = dati[f.key];
-      if (f.type === "number") dati[f.key] = v === "" || v == null || Number.isNaN(Number(v)) ? null : Number(v);
-      else if (f.type === "date") dati[f.key] = v || null;
-      else if (f.type === "text" || f.type === "select") dati[f.key] = String(v ?? "").trim();
+      const v = data[f.key];
+      if (f.type === "number") data[f.key] = v === "" || v == null || Number.isNaN(Number(v)) ? null : Number(v);
+      else if (f.type === "date") data[f.key] = v || null;
+      else if (f.type === "text" || f.type === "select") data[f.key] = String(v ?? "").trim();
     }
-    if (!dati.nome) return;
-    if (inEditId != null) {
-      await tab.update(inEditId, dati);
-      toast(`"${dati.nome}" aggiornato`, { tipo: "ok" });
+    if (!data.name) return;
+    if (editingId != null) {
+      await tab.update(editingId, data);
+      toast(`"${data.name}" updated`, { type: "ok" });
     } else {
-      const maxOrdine = righe.reduce((m, r) => Math.max(m, (r.ordine ?? 0) + 1), 0);
-      await tab.add({ ...dati, uid: nuovoUid(), ordine: maxOrdine, eliminato: false });
-      toast(`"${dati.nome}" aggiunto`, { tipo: "ok" });
+      const maxOrder = rows.reduce((m, r) => Math.max(m, (r.order ?? 0) + 1), 0);
+      await tab.add({ ...data, uid: newUid(), order: maxOrder, deleted: false });
+      toast(`"${data.name}" added`, { type: "ok" });
     }
     dlg.close();
   }
 
-  async function elimina(r: RigaDb) {
+  async function remove(r: DbRow) {
     if (r.id == null) return;
     const id = r.id;
-    await eliminaSoft(cfg.tabella, id);
-    if (inEditId === id) dlg.close();
-    toast(`"${r.nome}" eliminato`, { azione: { label: "Annulla", fn: () => ripristina(cfg.tabella, id) } });
+    await softDelete(cfg.table, id);
+    if (editingId === id) dlg.close();
+    toast(`"${r.name}" deleted`, { action: { label: "Undo", fn: () => restoreRow(cfg.table, id) } });
   }
 
-  async function toggleBool(r: RigaDb, key: string) {
-    if (r.id != null) await tab.update(r.id, { [key]: !r[key], updatedAt: nuovoTimestamp() });
+  async function toggleBool(r: DbRow, key: string) {
+    if (r.id != null) await tab.update(r.id, { [key]: !r[key], updatedAt: nowTimestamp() });
   }
 
-  async function segnaPreso(r: RigaDb) {
+  async function markPurchased(r: DbRow) {
     if (r.id == null) return;
-    const giochi = tabella("giochi");
-    const esistenti = await righeAttive("giochi");
-    const ordine = esistenti.reduce((m, g) => Math.max(m, (g.ordine ?? 0) + 1), 0);
-    const idGioco = await giochi.add({
-      uid: nuovoUid(),
-      ordine,
-      nome: r.nome,
-      piattaforma: r.piattaforma || "Altro",
+    const games = getTable("games");
+    const existing = await activeRows("games");
+    const order = existing.reduce((m, g) => Math.max(m, (g.order ?? 0) + 1), 0);
+    const gameId = await games.add({
+      uid: newUid(),
+      order,
+      name: r.name,
+      platform: r.platform || "Other",
       store: r.store || "",
-      sigillato: false,
-      completo: false,
+      sealed: false,
+      complete: false,
       steelbook: false,
-      regalo: false,
-      pagato: null,
-      acquistatoIl: oggiIso(),
-      note: r.note ?? "",
-      eliminato: false,
-      updatedAt: nuovoTimestamp()
+      gift: false,
+      paid: null,
+      purchasedAt: todayIso(),
+      notes: r.notes ?? "",
+      deleted: false,
+      updatedAt: nowTimestamp()
     });
-    const idDesiderio = r.id;
-    await eliminaSoft("wishlist", idDesiderio);
-    toast(`"${r.nome}" aggiunto a Giochi`, {
-      tipo: "ok",
-      azione: {
-        label: "Annulla",
+    const wishlistId = r.id;
+    await softDelete("wishlist", wishlistId);
+    toast(`"${r.name}" moved to Games`, {
+      type: "ok",
+      action: {
+        label: "Undo",
         fn: async () => {
-          await eliminaSoft("giochi", idGioco);
-          await ripristina("wishlist", idDesiderio);
+          await softDelete("games", gameId);
+          await restoreRow("wishlist", wishlistId);
         }
       }
     });
   }
 
-  const opzioniSort = $derived([
-    { v: "", label: "Ordine manuale" },
+  const sortOptions = $derived([
+    { v: "", label: "Manual order" },
     ...cfg.fields.filter((f) => f.type !== "bool").flatMap((f) => [
-      { v: `${f.key}:1`, label: `${f.label} (Crescente)` },
-      { v: `${f.key}:-1`, label: `${f.label} (Decrescente)` }
+      { v: `${f.key}:1`, label: `${f.label} (Ascending)` },
+      { v: `${f.key}:-1`, label: `${f.label} (Descending)` }
     ])
   ]);
-  const valoreSort = $derived(sortKey ? `${sortKey}:${sortDir}` : "");
-  function cambiaSortMobile(v: string) {
-    if (!v) return impostaSort(null);
+  const sortValue = $derived(sortKey ? `${sortKey}:${sortDir}` : "");
+  function handleMobileSort(v: string) {
+    if (!v) return setSort(null);
     const [k, d] = v.split(":");
-    impostaSort(k, d === "-1" ? -1 : 1);
+    setSort(k, d === "-1" ? -1 : 1);
   }
 </script>
 
-<!-- Barra strumenti e filtri -->
+<!-- Toolbar -->
 <div class="mb-3.5 flex flex-wrap items-center justify-between gap-2.5">
   <div class="flex items-center gap-2">
     <h2 class="text-sm font-semibold tracking-tight uppercase text-slate-800 dark:text-slate-300">
-      {cfg.titolo}
+      {cfg.title}
     </h2>
     <span class="rounded-full bg-black/[0.05] dark:bg-white/[0.06] px-2 py-0.5 text-[11px] font-medium tabular-nums text-slate-600 dark:text-slate-400">
-      {filtroAttivo ? `${righeFiltrate.length} / ${righe.length}` : righe.length}
+      {filterActive ? `${filteredRows.length} / ${rows.length}` : rows.length}
     </span>
   </div>
 
-  <button type="button" onclick={apriNuovo} class="btn btn-primario">
-    <Icona nome="aggiungi" class="size-3.5" />
-    <span>Nuovo</span>
+  <button type="button" onclick={openNew} class="btn btn-primary">
+    <Icon name="add" class="size-3.5" />
+    <span>New</span>
   </button>
 </div>
 
-<!-- Filtri & Ricerca compatti -->
+<!-- Compact Filters & Search -->
 <div class="mb-4 flex flex-wrap items-center gap-2">
   <div class="relative grow sm:max-w-xs">
-    <Icona nome="cerca" class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
+    <Icon name="search" class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
     <input
       type="search"
-      placeholder="Cerca nella lista..."
-      bind:value={ricerca}
-      class="campo w-full pl-8"
+      placeholder="Search list..."
+      bind:value={search}
+      class="field w-full pl-8"
     />
   </div>
 
-  {#if campoPiattaforma && conteggioPiattaforme.length > 1}
+  {#if platformField && platformCounts.length > 1}
     <div class="relative">
-      <select bind:value={filtroPiattaforma} class="campo appearance-none pr-7">
-        <option value="">Tutte le piattaforme</option>
-        {#each conteggioPiattaforme as [p, n] (p)}
+      <select bind:value={platformFilter} class="field appearance-none pr-7">
+        <option value="">All platforms</option>
+        {#each platformCounts as [p, n] (p)}
           <option value={p}>{p} ({n})</option>
         {/each}
       </select>
-      <Icona nome="filtro" class="pointer-events-none absolute top-1/2 right-2.5 size-3 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
+      <Icon name="filter" class="pointer-events-none absolute top-1/2 right-2.5 size-3 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
     </div>
   {/if}
 
   {#if !desktop}
     <div class="relative grow sm:grow-0">
-      <select value={valoreSort} onchange={(e) => cambiaSortMobile(e.currentTarget.value)} class="campo w-full appearance-none pr-7">
-        {#each opzioniSort as o (o.v)}
+      <select value={sortValue} onchange={(e) => handleMobileSort(e.currentTarget.value)} class="field w-full appearance-none pr-7">
+        {#each sortOptions as o (o.v)}
           <option value={o.v}>{o.label}</option>
         {/each}
       </select>
-      <Icona nome="su" class="pointer-events-none absolute top-1/2 right-2.5 size-3 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
+      <Icon name="up" class="pointer-events-none absolute top-1/2 right-2.5 size-3 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
     </div>
   {/if}
 </div>
 
-{#if !caricato}
+{#if !loaded}
   <div class="card py-12 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
-    <Icona nome="punto" class="size-3.5 animate-spin text-indigo-400" />
-    <span>Caricamento elementi...</span>
+    <Icon name="dot" class="size-3.5 animate-spin text-indigo-400" />
+    <span>Loading items...</span>
   </div>
-{:else if righe.length === 0}
+{:else if rows.length === 0}
   <div class="card py-12 text-center text-xs text-slate-400">
-    <p class="font-medium text-slate-700 dark:text-slate-300">Nessun elemento in {cfg.titolo}</p>
-    <p class="mt-1 text-slate-500">Aggiungi un elemento oppure importa il tuo archivio da Backup.</p>
+    <p class="font-medium text-slate-700 dark:text-slate-300">No items in {cfg.title}</p>
+    <p class="mt-1 text-slate-500">Add a new item or import your archive from the Backup tab.</p>
   </div>
-{:else if righeFiltrate.length === 0}
+{:else if filteredRows.length === 0}
   <div class="card py-8 text-center text-xs text-slate-400">
-    <span>Nessun risultato per i filtri selezionati.</span>
-    <button type="button" class="ml-2 font-medium text-indigo-600 dark:text-indigo-400 hover:underline" onclick={() => { ricerca = ""; filtroPiattaforma = ""; }}>
-      Azzera filtri
+    <span>No results match the selected filters.</span>
+    <button type="button" class="ml-2 font-medium text-indigo-600 dark:text-indigo-400 hover:underline" onclick={() => { search = ""; platformFilter = ""; }}>
+      Reset filters
     </button>
   </div>
 {:else if desktop}
-  <!-- Vista Tabella Desktop -->
+  <!-- Desktop Table View -->
   <div class="overflow-hidden rounded-xl border border-black/[0.06] dark:border-white/[0.07] glass-panel">
     <table class="w-full text-left text-xs">
       <thead class="border-b border-black/[0.06] dark:border-white/[0.08] bg-black/[0.02] dark:bg-white/[0.02] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
@@ -338,7 +337,7 @@
               >
                 <span>{f.label}</span>
                 {#if sortKey === f.key}
-                  <Icona nome={sortDir === 1 ? "su" : "giu"} class="size-3 text-indigo-600 dark:text-indigo-400" />
+                  <Icon name={sortDir === 1 ? "up" : "down"} class="size-3 text-indigo-600 dark:text-indigo-400" />
                 {/if}
               </button>
             </th>
@@ -347,25 +346,25 @@
         </tr>
       </thead>
       <tbody class="divide-y divide-black/[0.04] dark:divide-white/[0.04]">
-        {#each righeFiltrate as r (r.id)}
+        {#each filteredRows as r (r.id)}
           <tr
-            class="group transition-colors duration-100 hover:bg-black/[0.02] dark:hover:bg-white/[0.03] {dragId === r.id ? 'opacity-30' : ''} {sopraId === r.id && dragId != null && dragId !== r.id ? 'bg-indigo-500/10' : ''}"
-            draggable={riordinabile}
+            class="group transition-colors duration-100 hover:bg-black/[0.02] dark:hover:bg-white/[0.03] {dragId === r.id ? 'opacity-30' : ''} {overId === r.id && dragId != null && dragId !== r.id ? 'bg-indigo-500/10' : ''}"
+            draggable={reorderable}
             ondragstart={(e) => { dragId = r.id ?? null; e.dataTransfer?.setData("text/plain", String(r.id)); }}
-            ondragover={(e) => { if (dragId != null) { e.preventDefault(); sopraId = r.id ?? null; } }}
-            ondragleave={() => { if (sopraId === r.id) sopraId = null; }}
+            ondragover={(e) => { if (dragId != null) { e.preventDefault(); overId = r.id ?? null; } }}
+            ondragleave={() => { if (overId === r.id) overId = null; }}
             ondrop={(e) => {
               e.preventDefault();
-              if (dragId != null && sopraId != null) spostaDrag(dragId, sopraId);
-              dragId = null; sopraId = null;
+              if (dragId != null && overId != null) moveDrag(dragId, overId);
+              dragId = null; overId = null;
             }}
-            ondragend={() => { dragId = null; sopraId = null; }}
+            ondragend={() => { dragId = null; overId = null; }}
           >
-            <!-- Handle Drag -->
+            <!-- Drag Handle -->
             <td class="px-1.5 py-1.5 text-center text-slate-400 dark:text-slate-600">
-              {#if riordinabile}
-                <span class="inline-grid size-5 place-items-center cursor-grab text-slate-400 dark:text-slate-600 group-hover:text-slate-700 dark:group-hover:text-slate-300" title="Trascina">
-                  <Icona nome="trascina" class="size-3.5" />
+              {#if reorderable}
+                <span class="inline-grid size-5 place-items-center cursor-grab text-slate-400 dark:text-slate-600 group-hover:text-slate-700 dark:group-hover:text-slate-300" title="Drag to reorder">
+                  <Icon name="drag" class="size-3.5" />
                 </span>
               {/if}
             </td>
@@ -380,22 +379,22 @@
                     class="inline-grid size-5 place-items-center rounded transition {r[f.key] ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30' : 'text-slate-400 dark:text-slate-600 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] hover:text-slate-700 dark:hover:text-slate-400'}"
                   >
                     {#if r[f.key]}
-                      <Icona nome="preso" class="size-3 stroke-[2.5]" />
+                      <Icon name="check" class="size-3 stroke-[2.5]" />
                     {:else}
                       <span class="text-[10px]">•</span>
                     {/if}
                   </button>
                 </td>
-              {:else if f.key === "nome"}
+              {:else if f.key === "name"}
                 <td class="px-2.5 py-1.5 font-medium text-slate-900 dark:text-slate-100">
-                  <button type="button" class="text-left font-medium text-slate-900 dark:text-slate-100 hover:text-indigo-600 dark:hover:text-indigo-400 transition" onclick={() => apriEdit(r)}>
-                    {r.nome}
+                  <button type="button" class="text-left font-medium text-slate-900 dark:text-slate-100 hover:text-indigo-600 dark:hover:text-indigo-400 transition" onclick={() => openEdit(r)}>
+                    {r.name}
                   </button>
                 </td>
-              {:else if f.key === "piattaforma"}
+              {:else if f.key === "platform"}
                 <td class="px-2.5 py-1.5 whitespace-nowrap">
-                  {#if r.piattaforma}
-                    <span class="badge badge-piattaforma">{r.piattaforma}</span>
+                  {#if r.platform}
+                    <span class="badge badge-platform">{r.platform}</span>
                   {:else}
                     <span class="text-slate-400 dark:text-slate-600">—</span>
                   {/if}
@@ -403,157 +402,157 @@
               {:else if f.key === "store"}
                 <td class="px-2.5 py-1.5 whitespace-nowrap">
                   {#if r.store}
-                    <span class="badge badge-neutro">{r.store}</span>
+                    <span class="badge badge-neutral">{r.store}</span>
                   {:else}
                     <span class="text-slate-400 dark:text-slate-600">—</span>
                   {/if}
                 </td>
               {:else}
-                <td class="px-2.5 py-1.5 {f.type === 'number' ? 'text-right tabular-nums font-mono text-slate-700 dark:text-slate-300' : ''} {f.lungo ? 'max-w-56 truncate text-slate-500 dark:text-slate-400' : 'whitespace-nowrap text-slate-700 dark:text-slate-300'} {vuoto(r[f.key]) ? 'text-slate-400 dark:text-slate-600' : ''}" title={f.lungo ? r[f.key] : undefined}>
-                  {formatta(f, r[f.key])}
+                <td class="px-2.5 py-1.5 {f.type === 'number' ? 'text-right tabular-nums font-mono text-slate-700 dark:text-slate-300' : ''} {f.multiline ? 'max-w-56 truncate text-slate-500 dark:text-slate-400' : 'whitespace-nowrap text-slate-700 dark:text-slate-300'} {isEmpty(r[f.key]) ? 'text-slate-400 dark:text-slate-600' : ''}" title={f.multiline ? r[f.key] : undefined}>
+                  {formatValue(f, r[f.key])}
                 </td>
               {/if}
             {/each}
 
-            <!-- Azioni Riga -->
+            <!-- Row Actions -->
             <td class="px-2 py-1.5 text-right whitespace-nowrap">
               <div class="flex items-center justify-end gap-1 opacity-70 group-hover:opacity-100 transition">
-                {#if cfg.tabella === "wishlist"}
-                  <button type="button" onclick={() => segnaPreso(r)} class="btn-icona hover:text-emerald-500" title="Segna come acquistato">
-                    <Icona nome="preso" class="size-3.5" />
+                {#if cfg.table === "wishlist"}
+                  <button type="button" onclick={() => markPurchased(r)} class="btn-icon hover:text-emerald-500" title="Mark as purchased">
+                    <Icon name="check" class="size-3.5" />
                   </button>
                 {/if}
-                <button type="button" onclick={() => apriEdit(r)} class="btn-icona hover:text-indigo-500" title="Modifica">
-                  <Icona nome="modifica" class="size-3.5" />
+                <button type="button" onclick={() => openEdit(r)} class="btn-icon hover:text-indigo-500" title="Edit">
+                  <Icon name="edit" class="size-3.5" />
                 </button>
-                <button type="button" onclick={() => elimina(r)} class="btn-icona hover:text-rose-500" title="Elimina">
-                  <Icona nome="elimina" class="size-3.5" />
+                <button type="button" onclick={() => remove(r)} class="btn-icon hover:text-rose-500" title="Delete">
+                  <Icon name="delete" class="size-3.5" />
                 </button>
               </div>
             </td>
           </tr>
         {/each}
       </tbody>
-      {#if campoPrezzo}
+      {#if priceField}
         <tfoot class="border-t border-black/[0.06] dark:border-white/[0.08] bg-black/[0.01] dark:bg-white/[0.01] text-[11px] font-medium text-slate-500 dark:text-slate-400">
           <tr>
             <td></td>
-            <td class="px-2.5 py-2" colspan={cfg.fields.indexOf(campoPrezzo)}>Totale spesa ({righeFiltrate.length})</td>
-            <td class="px-2.5 py-2 text-right font-mono font-semibold text-slate-900 dark:text-slate-200 tabular-nums">{euro(totaleFiltrato)}</td>
-            <td colspan={cfg.fields.length - cfg.fields.indexOf(campoPrezzo)}></td>
+            <td class="px-2.5 py-2" colspan={cfg.fields.indexOf(priceField)}>Total spent ({filteredRows.length})</td>
+            <td class="px-2.5 py-2 text-right font-mono font-semibold text-slate-900 dark:text-slate-200 tabular-nums">{formatCurrency(filteredTotal)}</td>
+            <td colspan={cfg.fields.length - cfg.fields.indexOf(priceField)}></td>
           </tr>
         </tfoot>
       {/if}
     </table>
   </div>
 {:else}
-  <!-- Vista Mobile Ottimizzata -->
+  <!-- Mobile Card View -->
   <ul class="space-y-1.5">
-    {#each righeFiltrate as r, i (r.id)}
+    {#each filteredRows as r, i (r.id)}
       <li class="card flex items-center gap-2 p-2.5">
-        {#if riordinabile}
+        {#if reorderable}
           <div class="flex flex-col">
-            <button type="button" class="btn-icona size-6 disabled:opacity-20" disabled={i === 0} onclick={() => sposta(r.id, -1)}>
-              <Icona nome="su" class="size-3" />
+            <button type="button" class="btn-icon size-6 disabled:opacity-20" disabled={i === 0} aria-label="Move up" onclick={() => moveRow(r.id, -1)}>
+              <Icon name="up" class="size-3" />
             </button>
-            <button type="button" class="btn-icona size-6 disabled:opacity-20" disabled={i === righeFiltrate.length - 1} onclick={() => sposta(r.id, 1)}>
-              <Icona nome="giu" class="size-3" />
+            <button type="button" class="btn-icon size-6 disabled:opacity-20" disabled={i === filteredRows.length - 1} aria-label="Move down" onclick={() => moveRow(r.id, 1)}>
+              <Icon name="down" class="size-3" />
             </button>
           </div>
         {/if}
 
-        <button type="button" class="min-w-0 grow text-left" onclick={() => apriEdit(r)}>
+        <button type="button" class="min-w-0 grow text-left" onclick={() => openEdit(r)}>
           <div class="flex items-baseline justify-between gap-2">
-            <span class="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">{r.nome}</span>
-            {#if campoPrezzo && r[campoPrezzo.key] != null}
-              <span class="shrink-0 font-mono text-xs tabular-nums text-slate-700 dark:text-slate-300">{euro(r[campoPrezzo.key])}</span>
+            <span class="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">{r.name}</span>
+            {#if priceField && r[priceField.key] != null}
+              <span class="shrink-0 font-mono text-xs tabular-nums text-slate-700 dark:text-slate-300">{formatCurrency(r[priceField.key])}</span>
             {/if}
           </div>
 
           <div class="mt-1 flex flex-wrap items-center gap-1.5">
-            {#if r.piattaforma}
-              <span class="badge badge-piattaforma">{r.piattaforma}</span>
+            {#if r.platform}
+              <span class="badge badge-platform">{r.platform}</span>
             {/if}
             {#if r.store}
-              <span class="badge badge-neutro">{r.store}</span>
+              <span class="badge badge-neutral">{r.store}</span>
             {/if}
-            {#each campiBool as f (f.key)}
+            {#each boolFields as f (f.key)}
               {#if r[f.key]}
-                <span class="badge badge-attivo">{f.label}</span>
+                <span class="badge badge-active">{f.label}</span>
               {/if}
             {/each}
-            {#if campoData && r[campoData.key]}
-              <span class="text-[10px] text-slate-400 dark:text-slate-500 font-mono">{dataIt(r[campoData.key])}</span>
+            {#if dateField && r[dateField.key]}
+              <span class="text-[10px] text-slate-400 dark:text-slate-500 font-mono">{formatDate(r[dateField.key])}</span>
             {/if}
           </div>
 
-          {#if r.note}
-            <p class="mt-1 line-clamp-1 text-[11px] text-slate-500 dark:text-slate-400">{r.note}</p>
+          {#if r.notes}
+            <p class="mt-1 line-clamp-1 text-[11px] text-slate-500 dark:text-slate-400">{r.notes}</p>
           {/if}
         </button>
 
         <div class="flex items-center gap-0.5 shrink-0">
-          {#if cfg.tabella === "wishlist"}
-            <button type="button" onclick={() => segnaPreso(r)} class="btn-icona hover:text-emerald-500" title="Sposta in Giochi">
-              <Icona nome="preso" class="size-3.5" />
+          {#if cfg.table === "wishlist"}
+            <button type="button" onclick={() => markPurchased(r)} class="btn-icon hover:text-emerald-500" title="Move to Games">
+              <Icon name="check" class="size-3.5" />
             </button>
           {/if}
-          <button type="button" onclick={() => elimina(r)} class="btn-icona hover:text-rose-500" title="Elimina">
-            <Icona nome="elimina" class="size-3.5" />
+          <button type="button" onclick={() => remove(r)} class="btn-icon hover:text-rose-500" title="Delete">
+            <Icon name="delete" class="size-3.5" />
           </button>
         </div>
       </li>
     {/each}
   </ul>
 
-  {#if campoPrezzo}
+  {#if priceField}
     <div class="mt-3 flex justify-between items-center px-2 text-xs text-slate-500 dark:text-slate-400">
-      <span>Totale ({righeFiltrate.length} elementi)</span>
-      <span class="font-mono font-semibold text-slate-900 dark:text-slate-200 tabular-nums">{euro(totaleFiltrato)}</span>
+      <span>Total ({filteredRows.length} items)</span>
+      <span class="font-mono font-semibold text-slate-900 dark:text-slate-200 tabular-nums">{formatCurrency(filteredTotal)}</span>
     </div>
   {/if}
 {/if}
 
-<!-- Dialog Modale Glassmorphic -->
-<dialog bind:this={dlg} aria-labelledby="{idBase}-titolo" class="dialogo">
-  <form onsubmit={salva} class="p-4 sm:p-5">
+<!-- Glassmorphic Modal Dialog -->
+<dialog bind:this={dlg} aria-labelledby="{idBase}-title" class="modal-dialog">
+  <form onsubmit={save} class="p-4 sm:p-5">
     <div class="flex items-center justify-between border-b border-black/[0.06] dark:border-white/[0.08] pb-3 mb-4">
-      <h3 id="{idBase}-titolo" class="text-sm font-bold uppercase tracking-wide text-slate-900 dark:text-white">
-        {inEditId != null ? `Modifica ${cfg.singolare}` : `Nuovo ${cfg.singolare}`}
+      <h3 id="{idBase}-title" class="text-sm font-bold uppercase tracking-wide text-slate-900 dark:text-white">
+        {editingId != null ? `Edit ${cfg.singular}` : `New ${cfg.singular}`}
       </h3>
-      <button type="button" class="btn-icona" aria-label="Chiudi" onclick={() => dlg.close()}>
-        <Icona nome="chiudi" class="size-4" />
+      <button type="button" class="btn-icon" aria-label="Close" onclick={() => dlg.close()}>
+        <Icon name="close" class="size-4" />
       </button>
     </div>
 
     <div class="grid gap-3 sm:grid-cols-2">
       {#each cfg.fields.filter((f) => f.type !== "bool") as f (f.key)}
-        <label class="flex flex-col gap-1 text-[11px] font-medium text-slate-700 dark:text-slate-300 {f.key === 'nome' || f.lungo ? 'sm:col-span-2' : ''}">
+        <label class="flex flex-col gap-1 text-[11px] font-medium text-slate-700 dark:text-slate-300 {f.key === 'name' || f.multiline ? 'sm:col-span-2' : ''}">
           <span>{f.label}</span>
-          {#if f.key === "nome"}
+          {#if f.key === "name"}
             <!-- svelte-ignore a11y_autofocus -->
-            <input type="text" bind:value={form[f.key]} required autofocus autocomplete="off" class="campo" />
+            <input type="text" bind:value={form[f.key]} required autofocus autocomplete="off" class="field" />
           {:else if f.key === "store"}
-            <input type="text" list="{idBase}-stores" bind:value={form[f.key]} autocomplete="off" placeholder="es. Amazon, Vinted, Subito..." class="campo" />
+            <input type="text" list="{idBase}-stores" bind:value={form[f.key]} autocomplete="off" placeholder="e.g. Amazon, eBay, Vinted..." class="field" />
           {:else if f.type === "select"}
-            <input type="text" list="{idBase}-piattaforme" bind:value={form[f.key]} autocomplete="off" placeholder="Seleziona o digita..." class="campo" />
+            <input type="text" list="{idBase}-platforms" bind:value={form[f.key]} autocomplete="off" placeholder="Select or type..." class="field" />
           {:else if f.type === "number"}
-            <input type="number" inputmode="decimal" step="0.01" min="0" bind:value={form[f.key]} class="campo" />
+            <input type="number" inputmode="decimal" step="0.01" min="0" bind:value={form[f.key]} class="field" />
           {:else if f.type === "date"}
-            <input type="date" bind:value={form[f.key]} class="campo" />
-          {:else if f.lungo}
-            <textarea bind:value={form[f.key]} rows="2" class="campo resize-y"></textarea>
+            <input type="date" bind:value={form[f.key]} class="field" />
+          {:else if f.multiline}
+            <textarea bind:value={form[f.key]} rows="2" class="field resize-y"></textarea>
           {:else}
-            <input type="text" bind:value={form[f.key]} autocomplete="off" class="campo" />
+            <input type="text" bind:value={form[f.key]} autocomplete="off" class="field" />
           {/if}
         </label>
       {/each}
 
-      {#if campiBool.length}
+      {#if boolFields.length}
         <div class="sm:col-span-2 pt-1">
-          <span class="block mb-1.5 text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Opzioni</span>
+          <span class="block mb-1.5 text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Options</span>
           <div class="flex flex-wrap gap-2">
-            {#each campiBool as f (f.key)}
+            {#each boolFields as f (f.key)}
               <label class="flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs transition border {form[f.key] ? 'bg-indigo-500/15 border-indigo-500/40 text-indigo-600 dark:text-indigo-300' : 'bg-black/[0.02] dark:bg-white/[0.03] border-black/[0.06] dark:border-white/[0.06] text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-300'}">
                 <input type="checkbox" bind:checked={form[f.key]} class="size-3.5 accent-indigo-500 rounded" />
                 <span>{f.label}</span>
@@ -565,26 +564,26 @@
     </div>
 
     <div class="flex items-center justify-between border-t border-black/[0.06] dark:border-white/[0.08] pt-4 mt-5">
-      {#if inEditId != null}
-        <button type="button" class="btn btn-pericolo" onclick={() => { const r = righe.find((x) => x.id === inEditId); if (r) elimina(r); }}>
-          <Icona nome="elimina" class="size-3.5" />
-          <span>Elimina</span>
+      {#if editingId != null}
+        <button type="button" class="btn btn-danger" onclick={() => { const r = rows.find((x) => x.id === editingId); if (r) remove(r); }}>
+          <Icon name="delete" class="size-3.5" />
+          <span>Delete</span>
         </button>
       {:else}
         <div></div>
       {/if}
       <div class="flex items-center gap-2">
-        <button type="button" class="btn btn-secondario" onclick={() => dlg.close()}>Annulla</button>
-        <button type="submit" class="btn btn-primario">Salva</button>
+        <button type="button" class="btn btn-secondary" onclick={() => dlg.close()}>Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
       </div>
     </div>
   </form>
 
-  <datalist id="{idBase}-piattaforme">
-    {#each opzioniPiattaforma as p (p)}<option value={p}></option>{/each}
+  <datalist id="{idBase}-platforms">
+    {#each platformOptions as p (p)}<option value={p}></option>{/each}
   </datalist>
 
   <datalist id="{idBase}-stores">
-    {#each opzioniStore as s (s)}<option value={s}></option>{/each}
+    {#each storeOptions as s (s)}<option value={s}></option>{/each}
   </datalist>
 </dialog>

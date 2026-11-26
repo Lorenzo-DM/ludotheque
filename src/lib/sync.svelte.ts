@@ -1,127 +1,127 @@
-// Sync P2P senza server: Trystero (signaling via relay Nostr pubblici,
-// connessione diretta WebRTC tra dispositivi, crittata E2E).
+// Serverless P2P sync: Trystero (signaling via public Nostr relays,
+// direct E2E-encrypted WebRTC connection between devices).
 //
-// Strategia: last-write-wins per riga, identificata da `uid` (non dall'id locale,
-// che è diverso su ogni dispositivo) e confrontata con `updatedAt`.
-// - Quando un peer entra nella stanza, gli inviamo tutte le nostre righe.
-// - Ogni 2s inviamo le righe modificate dall'ultimo invio (a lotti).
-// - Le eliminazioni sono tombstone (`eliminato: true`) e quindi si propagano.
+// Strategy: last-write-wins per row, identified by `uid` (not the local id,
+// which differs on each device) and compared using `updatedAt`.
+// - When a peer joins the room, we send all our rows to them.
+// - Every 2s we send rows modified since the last broadcast (in batches).
+// - Deletions are tombstones (`deleted: true`) so they propagate properly.
 //
-// La stanza è "segreta": il nome fa anche da password per cifrare il signaling.
+// The room is "secret": its name also acts as the password encrypting signaling.
 import type { Room } from "trystero";
-import { TABELLE, tabella, unisciRighe, type Tabella } from "./db";
+import { TABLES, getTable, mergeRows, type TableName } from "./db";
 
-const CHIAVE_STANZA = "sync-stanza";
-const LOTTO = 100;
+const ROOM_STORAGE_KEY = "sync-room";
+const BATCH_SIZE = 100;
 
 let room: Room | null = null;
 let unsub: (() => void)[] = [];
-let invia: ((dati: string, target?: string) => Promise<void>) | null = null;
-const ultimoInviato = new Map<Tabella, number>();
-let invioInCorso = false;
+let sendPayload: ((data: string, target?: string) => Promise<void>) | null = null;
+const lastSent = new Map<TableName, number>();
+let sending = false;
 
-export const statoSync = $state({
-  attivo: false,
-  connessi: 0,
-  stanza: "",
-  ultimaAttivita: 0 // epoch ms dell'ultima riga ricevuta/inviata
+export const syncState = $state({
+  active: false,
+  peers: 0,
+  room: "",
+  lastActivity: 0 // epoch ms of last sent/received row
 });
 
-const tabellaValida = (t: unknown): t is Tabella => (TABELLE as readonly unknown[]).includes(t);
+const isValidTable = (t: unknown): t is TableName => (TABLES as readonly unknown[]).includes(t);
 
-async function maxUpdatedAt(tab: Tabella): Promise<number> {
-  const ultima = await tabella(tab).orderBy("updatedAt").last();
-  return ultima?.updatedAt ?? 0;
+async function maxUpdatedAt(tab: TableName): Promise<number> {
+  const latest = await getTable(tab).orderBy("updatedAt").last();
+  return latest?.updatedAt ?? 0;
 }
 
-async function inviaRighe(tab: Tabella, opts: { tutte?: boolean; target?: string } = {}) {
-  if (!invia) return;
-  const soglia = opts.tutte ? -1 : (ultimoInviato.get(tab) ?? 0);
-  const righe = await tabella(tab).where("updatedAt").above(soglia).toArray();
-  if (!righe.length) return;
-  for (let i = 0; i < righe.length; i += LOTTO) {
-    await invia(JSON.stringify({ tab, righe: righe.slice(i, i + LOTTO) }), opts.target);
+async function sendRows(tab: TableName, opts: { all?: boolean; target?: string } = {}) {
+  if (!sendPayload) return;
+  const threshold = opts.all ? -1 : (lastSent.get(tab) ?? 0);
+  const rows = await getTable(tab).where("updatedAt").above(threshold).toArray();
+  if (!rows.length) return;
+  for (let i = 0; i < rows.length; i += BATCH_SIZE) {
+    await sendPayload(JSON.stringify({ tab, rows: rows.slice(i, i + BATCH_SIZE) }), opts.target);
   }
   if (!opts.target) {
-    const max = righe.reduce((m, r) => Math.max(m, r.updatedAt), ultimoInviato.get(tab) ?? 0);
-    ultimoInviato.set(tab, max);
+    const max = rows.reduce((m, r) => Math.max(m, r.updatedAt), lastSent.get(tab) ?? 0);
+    lastSent.set(tab, max);
   }
-  statoSync.ultimaAttivita = Date.now();
+  syncState.lastActivity = Date.now();
 }
 
-function aggiornaConnessi() {
-  statoSync.connessi = room ? Object.keys(room.getPeers()).length : 0;
+function updatePeers() {
+  syncState.peers = room ? Object.keys(room.getPeers()).length : 0;
 }
 
-export async function avviaSync(nomeStanza: string) {
+export async function startSync(roomName: string) {
   stopSync();
-  localStorage.setItem(CHIAVE_STANZA, nomeStanza);
-  statoSync.stanza = nomeStanza;
+  localStorage.setItem(ROOM_STORAGE_KEY, roomName);
+  syncState.room = roomName;
 
-  // le modifiche già presenti vengono inviate per intero all'ingresso di un peer
-  for (const tab of TABELLE) ultimoInviato.set(tab, await maxUpdatedAt(tab));
+  // existing rows are sent in full when a peer joins
+  for (const tab of TABLES) lastSent.set(tab, await maxUpdatedAt(tab));
 
-  const { joinRoom } = await import("trystero"); // caricato solo se la sync è attiva
-  room = joinRoom({ appId: "collezione-videoludica-v1", password: nomeStanza }, nomeStanza);
-  const action = room.makeAction<string>("righe-v2");
-  invia = (d, target) => action.send(d, target ? { target } : undefined);
-  statoSync.attivo = true;
+  const { joinRoom } = await import("trystero"); // loaded only when sync is active
+  room = joinRoom({ appId: "ludotheque-v1", password: roomName }, roomName);
+  const action = room.makeAction<string>("rows-v2");
+  sendPayload = (d, target) => action.send(d, target ? { target } : undefined);
+  syncState.active = true;
 
   unsub.push(
-    action.onMessage(async (dati) => {
+    action.onMessage(async (data) => {
       try {
-        const msg = JSON.parse(dati);
-        if (tabellaValida(msg?.tab) && Array.isArray(msg.righe)) {
-          const n = await unisciRighe(msg.tab, msg.righe);
-          if (n) statoSync.ultimaAttivita = Date.now();
+        const msg = JSON.parse(data);
+        if (isValidTable(msg?.tab) && Array.isArray(msg.rows)) {
+          const n = await mergeRows(msg.tab, msg.rows);
+          if (n) syncState.lastActivity = Date.now();
         }
       } catch (e) {
-        console.error("sync: messaggio non valido", e);
+        console.error("sync: invalid message", e);
       }
     })
   );
 
   unsub.push(
     room.onPeerJoin(async ({ peerId }) => {
-      aggiornaConnessi();
-      for (const tab of TABELLE) await inviaRighe(tab, { tutte: true, target: peerId });
+      updatePeers();
+      for (const tab of TABLES) await sendRows(tab, { all: true, target: peerId });
     })
   );
 
-  unsub.push(room.onPeerLeave(() => aggiornaConnessi()));
+  unsub.push(room.onPeerLeave(() => updatePeers()));
 
-  // propaga le modifiche locali ogni 2s
+  // broadcast local changes every 2s
   const t = setInterval(async () => {
-    if (invioInCorso || statoSync.connessi === 0) return;
-    invioInCorso = true;
+    if (sending || syncState.peers === 0) return;
+    sending = true;
     try {
-      for (const tab of TABELLE) await inviaRighe(tab);
+      for (const tab of TABLES) await sendRows(tab);
     } finally {
-      invioInCorso = false;
+      sending = false;
     }
   }, 2000);
   unsub.push(() => clearInterval(t));
 }
 
-/** Riconnette all'avvio dell'app se una stanza era già configurata */
-export function avviaSyncSalvata() {
-  const s = localStorage.getItem(CHIAVE_STANZA);
-  if (s && !statoSync.attivo) avviaSync(s).catch((e) => console.error("sync:", e));
+/** Reconnect on app startup if a room was previously configured */
+export function startSavedSync() {
+  const s = localStorage.getItem(ROOM_STORAGE_KEY);
+  if (s && !syncState.active) startSync(s).catch((e) => console.error("sync:", e));
 }
 
-export function stopSync(dimentica = false) {
+export function stopSync(forget = false) {
   unsub.forEach((u) => u());
   unsub = [];
   room?.leave();
   room = null;
-  invia = null;
-  ultimoInviato.clear();
-  statoSync.connessi = 0;
-  statoSync.attivo = false;
-  if (dimentica) {
-    localStorage.removeItem(CHIAVE_STANZA);
-    statoSync.stanza = "";
+  sendPayload = null;
+  lastSent.clear();
+  syncState.peers = 0;
+  syncState.active = false;
+  if (forget) {
+    localStorage.removeItem(ROOM_STORAGE_KEY);
+    syncState.room = "";
   }
 }
 
-export const stanzaSalvata = () => localStorage.getItem(CHIAVE_STANZA) ?? "";
+export const savedRoom = () => localStorage.getItem(ROOM_STORAGE_KEY) ?? "";

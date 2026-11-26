@@ -1,14 +1,14 @@
-// Data dell'ultimo backup esportato, per ricordare di farne uno (iOS può svuotare i dati delle PWA).
-const CHIAVE = "ultimo-backup";
+// Timestamp of the last exported backup, used to remind users (iOS may evict inactive PWA storage).
+const STORAGE_KEY = "last-backup";
 
-export const backupInfo = $state({ ultimo: Number(localStorage.getItem(CHIAVE)) || 0 });
+export const backupInfo = $state({ last: Number(localStorage.getItem(STORAGE_KEY)) || 0 });
 
-export function segnaBackup() {
-  backupInfo.ultimo = Date.now();
-  localStorage.setItem(CHIAVE, String(backupInfo.ultimo));
+export function markBackup() {
+  backupInfo.last = Date.now();
+  localStorage.setItem(STORAGE_KEY, String(backupInfo.last));
 }
 
-export const GIORNI_PROMEMORIA = 30;
+export const REMINDER_DAYS = 30;
 
-export const backupScaduto = () =>
-  !backupInfo.ultimo || Date.now() - backupInfo.ultimo > GIORNI_PROMEMORIA * 86_400_000;
+export const isBackupOverdue = () =>
+  !backupInfo.last || Date.now() - backupInfo.last > REMINDER_DAYS * 86_400_000;

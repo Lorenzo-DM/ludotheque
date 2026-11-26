@@ -1,49 +1,31 @@
 import Dexie, { type EntityTable, type Table, liveQuery } from "dexie";
 import { readable } from "svelte/store";
-import type { Game, Collector, Console, WishlistItem, RigaBase } from "./types";
+import type { Game, Collector, Console, WishlistItem, BaseRow } from "./types";
 
-export const TABELLE = ["giochi", "collector", "console", "wishlist"] as const;
-export type Tabella = (typeof TABELLE)[number];
+export const TABLES = ["games", "collectors", "consoles", "wishlist"] as const;
+export type TableName = (typeof TABLES)[number];
 
-/** Riga generica (per codice che lavora su qualsiasi tabella) */
-export type RigaDb = RigaBase & Record<string, any>;
+/** Generic row (for code operating on any table) */
+export type DbRow = BaseRow & Record<string, any>;
 
-export const db = new Dexie("collezione-videoludica") as Dexie & {
-  giochi: EntityTable<Game, "id">;
-  collector: EntityTable<Collector, "id">;
-  console: EntityTable<Console, "id">;
+export const db = new Dexie("ludotheque") as Dexie & {
+  games: EntityTable<Game, "id">;
+  collectors: EntityTable<Collector, "id">;
+  consoles: EntityTable<Console, "id">;
   wishlist: EntityTable<WishlistItem, "id">;
 };
 
 db.version(1).stores({
-  giochi: "++id, nome, piattaforma, updatedAt",
-  collector: "++id, nome, piattaforma, updatedAt",
-  console: "++id, nome, updatedAt",
-  wishlist: "++id, nome, piattaforma, updatedAt"
+  games: "++id, &uid, name, platform, updatedAt",
+  collectors: "++id, &uid, name, platform, updatedAt",
+  consoles: "++id, &uid, name, updatedAt",
+  wishlist: "++id, &uid, name, platform, updatedAt"
 });
 
-// v2: uid globale per riga (la sync non dipende più dagli id locali) + tombstone.
-// Le righe esistenti ricevono un uid deterministico basato sull'id: la vecchia
-// sync allineava gli id fra dispositivi, così le stesse righe restano abbinate.
-db.version(2)
-  .stores({
-    giochi: "++id, &uid, nome, piattaforma, updatedAt",
-    collector: "++id, &uid, nome, piattaforma, updatedAt",
-    console: "++id, &uid, nome, updatedAt",
-    wishlist: "++id, &uid, nome, piattaforma, updatedAt"
-  })
-  .upgrade(async (tx) => {
-    for (const t of TABELLE) {
-      await tx.table(t).toCollection().modify((r: RigaDb) => {
-        if (!r.uid) r.uid = `legacy-${r.id}`;
-      });
-    }
-  });
+/** Untyped table accessor (avoids Dexie union type issues) */
+export const getTable = (t: TableName) => db.table(t) as Table<DbRow, number>;
 
-/** Accesso non tipizzato a una tabella (evita le union di tipi Dexie) */
-export const tabella = (t: Tabella) => db.table(t) as Table<RigaDb, number>;
-
-/** Dexie liveQuery -> Svelte readable store: si aggiorna a ogni modifica del DB */
+/** Dexie liveQuery -> Svelte readable store: updates on every DB change */
 export function live<T>(query: () => T | Promise<T>) {
   return readable(undefined as T, (set) => {
     const sub = liveQuery(query).subscribe({
@@ -54,74 +36,74 @@ export function live<T>(query: () => T | Promise<T>) {
   });
 }
 
-/** Righe non eliminate di una tabella */
-export const righeAttive = <T = RigaDb>(t: Tabella) =>
-  tabella(t).filter((r) => !r.eliminato).toArray() as Promise<T[]>;
+/** Non-deleted rows of a table */
+export const activeRows = <T = DbRow>(t: TableName) =>
+  getTable(t).filter((r) => !r.deleted).toArray() as Promise<T[]>;
 
-export const nuovoTimestamp = () => Date.now();
+export const nowTimestamp = () => Date.now();
 
-/** ID casuale (funziona anche fuori da contesti sicuri, a differenza di randomUUID) */
-export function nuovoUid(): string {
+/** Random ID (works outside secure contexts, unlike crypto.randomUUID) */
+export function newUid(): string {
   const b = crypto.getRandomValues(new Uint8Array(16));
   return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 }
 
-export async function eliminaSoft(t: Tabella, id: number) {
-  await tabella(t).update(id, { eliminato: true, updatedAt: nuovoTimestamp() });
+export async function softDelete(t: TableName, id: number) {
+  await getTable(t).update(id, { deleted: true, updatedAt: nowTimestamp() });
 }
 
-export async function ripristina(t: Tabella, id: number) {
-  await tabella(t).update(id, { eliminato: false, updatedAt: nuovoTimestamp() });
+export async function restoreRow(t: TableName, id: number) {
+  await getTable(t).update(id, { deleted: false, updatedAt: nowTimestamp() });
 }
 
 /**
- * Unisce righe provenienti da un altro dispositivo o da un backup:
- * last-write-wins per uid. Ritorna il numero di righe applicate.
+ * Merges rows coming from another device or a backup:
+ * last-write-wins per uid. Returns the number of applied rows.
  */
-export async function unisciRighe(t: Tabella, righe: unknown[]): Promise<number> {
-  const tab = tabella(t);
-  let applicate = 0;
+export async function mergeRows(t: TableName, rows: unknown[]): Promise<number> {
+  const tab = getTable(t);
+  let applied = 0;
   await db.transaction("rw", tab, async () => {
-    for (const x of righe) {
+    for (const x of rows) {
       if (!x || typeof x !== "object") continue;
-      const { id: _id, ...remota } = x as RigaDb;
-      if (typeof remota.uid !== "string" || typeof remota.updatedAt !== "number") continue;
-      const locale = await tab.where("uid").equals(remota.uid).first();
-      if (locale && locale.updatedAt >= remota.updatedAt) continue;
-      if (locale) await tab.put({ ...remota, id: locale.id });
-      else await tab.add(remota as RigaDb);
-      applicate++;
+      const { id: _id, ...remote } = x as DbRow;
+      if (typeof remote.uid !== "string" || typeof remote.updatedAt !== "number") continue;
+      const local = await tab.where("uid").equals(remote.uid).first();
+      if (local && local.updatedAt >= remote.updatedAt) continue;
+      if (local) await tab.put({ ...remote, id: local.id });
+      else await tab.add(remote as DbRow);
+      applied++;
     }
   });
-  return applicate;
+  return applied;
 }
 
-/** Aggiunge righe nuove (es. da foglio ODS) in fondo all'ordine manuale */
-export async function aggiungiNuove(t: Tabella, righe: RigaDb[]): Promise<number> {
-  const tab = tabella(t);
-  const esistenti = await righeAttive(t);
-  const base = esistenti.reduce((m, r) => Math.max(m, (r.ordine ?? 0) + 1), 0);
-  const ora = nuovoTimestamp();
+/** Appends new rows (e.g. from spreadsheet import) at the end of the manual order */
+export async function addNewRows(t: TableName, rows: DbRow[]): Promise<number> {
+  const tab = getTable(t);
+  const existing = await activeRows(t);
+  const base = existing.reduce((m, r) => Math.max(m, (r.order ?? 0) + 1), 0);
+  const now = nowTimestamp();
   await tab.bulkAdd(
-    righe.map(({ id: _id, ...r }, i) => ({ ...r, uid: nuovoUid(), ordine: base + i, eliminato: false, updatedAt: ora }))
+    rows.map(({ id: _id, ...r }, i) => ({ ...r, uid: newUid(), order: base + i, deleted: false, updatedAt: now }))
   );
-  return righe.length;
+  return rows.length;
 }
 
-/** Sostituisce l'intera tabella (le righe vecchie diventano tombstone, così la sync le elimina ovunque) */
-export async function sostituisciTutto(t: Tabella, righe: RigaDb[]): Promise<number> {
-  const tab = tabella(t);
-  const ora = nuovoTimestamp();
+/** Replaces the entire table (old rows become tombstones so sync removes them everywhere) */
+export async function replaceAllRows(t: TableName, rows: DbRow[]): Promise<number> {
+  const tab = getTable(t);
+  const now = nowTimestamp();
   await db.transaction("rw", tab, async () => {
-    await tab.toCollection().modify((r: RigaDb) => {
-      r.eliminato = true;
-      r.updatedAt = ora;
+    await tab.toCollection().modify((r: DbRow) => {
+      r.deleted = true;
+      r.updatedAt = now;
     });
-    for (const [i, { id: _id, ...r }] of righe.entries()) {
-      const uid = typeof r.uid === "string" ? r.uid : nuovoUid();
-      const locale = await tab.where("uid").equals(uid).first();
-      await tab.put({ ...r, uid, ordine: r.ordine ?? i, eliminato: false, updatedAt: ora + 1, ...(locale ? { id: locale.id } : {}) });
+    for (const [i, { id: _id, ...r }] of rows.entries()) {
+      const uid = typeof r.uid === "string" ? r.uid : newUid();
+      const local = await tab.where("uid").equals(uid).first();
+      await tab.put({ ...r, uid, order: r.order ?? i, deleted: false, updatedAt: now + 1, ...(local ? { id: local.id } : {}) });
     }
   });
-  return righe.length;
+  return rows.length;
 }

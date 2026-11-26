@@ -1,26 +1,26 @@
-// Gestione tema Dark / Light / Sistema con persistenza in localStorage
-export type Tema = "dark" | "light" | "system";
+// Dark / Light / System theme management persisted in localStorage
+export type Theme = "dark" | "light" | "system";
 
-const CHIAVE_TEMA = "app-theme";
+const THEME_KEY = "app-theme";
 
-function getTemaIniziale(): Tema {
-  const salvato = localStorage.getItem(CHIAVE_TEMA);
-  if (salvato === "dark" || salvato === "light" || salvato === "system") return salvato;
+function getInitialTheme(): Theme {
+  const saved = localStorage.getItem(THEME_KEY);
+  if (saved === "dark" || saved === "light" || saved === "system") return saved;
   return "system";
 }
 
-export const temaAttuale = $state({
-  scelta: getTemaIniziale(),
-  effettivo: "dark" as "dark" | "light"
+export const currentTheme = $state({
+  choice: getInitialTheme(),
+  effective: "dark" as "dark" | "light"
 });
 
-function aggiornaClasseDoc() {
-  const preferisceDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-  const effettivo = temaAttuale.scelta === "system" ? (preferisceDark ? "dark" : "light") : temaAttuale.scelta;
-  temaAttuale.effettivo = effettivo;
+function updateDocClass() {
+  const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const effective = currentTheme.choice === "system" ? (prefersDark ? "dark" : "light") : currentTheme.choice;
+  currentTheme.effective = effective;
 
   const html = document.documentElement;
-  if (effettivo === "dark") {
+  if (effective === "dark") {
     html.classList.add("dark");
     html.classList.remove("light");
     html.style.colorScheme = "dark";
@@ -30,30 +30,30 @@ function aggiornaClasseDoc() {
     html.style.colorScheme = "light";
   }
 
-  // Aggiorna meta theme-color per la status bar PWA
+  // Update meta theme-color for the PWA status bar
   const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) {
-    metaTheme.setAttribute("content", effettivo === "dark" ? "#06080d" : "#f8fafc");
+    metaTheme.setAttribute("content", effective === "dark" ? "#06080d" : "#f8fafc");
   }
 }
 
-export function impostaTema(t: Tema) {
-  temaAttuale.scelta = t;
-  localStorage.setItem(CHIAVE_TEMA, t);
-  aggiornaClasseDoc();
+export function setTheme(t: Theme) {
+  currentTheme.choice = t;
+  localStorage.setItem(THEME_KEY, t);
+  updateDocClass();
 }
 
-export function alternaTema() {
-  if (temaAttuale.effettivo === "dark") {
-    impostaTema("light");
+export function toggleTheme() {
+  if (currentTheme.effective === "dark") {
+    setTheme("light");
   } else {
-    impostaTema("dark");
+    setTheme("dark");
   }
 }
 
-export function inizializzaTema() {
-  aggiornaClasseDoc();
+export function initTheme() {
+  updateDocClass();
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-    if (temaAttuale.scelta === "system") aggiornaClasseDoc();
+    if (currentTheme.choice === "system") updateDocClass();
   });
 }

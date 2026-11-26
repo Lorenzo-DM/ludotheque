@@ -1,2 +1,2 @@
-// Svelte 5 compila TypeScript nativamente: nessun preprocessore necessario.
+// Svelte 5 compiles TypeScript natively: no preprocessor needed.
 export default {};

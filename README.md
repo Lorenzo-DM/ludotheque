@@ -1,57 +1,57 @@
-# Collezione Videoludica — Dashboard PWA
+# Ludotheque — Video Game Collection Dashboard PWA
 
-Dashboard local-first per gestire la collezione di videogiochi (giochi, collector, console, wishlist) con statistiche e sync P2P tra dispositivi. Nessun server: i dati vivono nel browser (IndexedDB) di ogni dispositivo.
+A local-first dashboard for managing your video game collection (games, collector's editions, consoles, and wishlist) with statistics and peer-to-peer sync across devices. No backend required: all data lives in the browser's IndexedDB on each device.
 
-## Stack
+## Tech Stack
 
-- **Svelte 5 + Vite + TypeScript** (runes, reattività fine)
-- **Tailwind CSS 4** per la UI responsive
-- **Dexie.js** — database locale nel browser (IndexedDB) con live queries
-- **Chart.js** — grafici distribuzione/spesa per piattaforma
-- **vite-plugin-pwa** — installabile su PC e telefono, funziona offline
-- **Trystero** — sync P2P via WebRTC (signaling su relay Nostr pubblici), crittata E2E
-- **WebCrypto** — backup cifrato AES-256-GCM con passphrase
-- **SheetJS** — import del vecchio foglio ODS/XLSX
+- **Svelte 5 + Vite + TypeScript** (runes, fine-grained reactivity)
+- **Tailwind CSS 4** for responsive UI
+- **Dexie.js** — local browser database (IndexedDB) with live queries
+- **Chart.js** — platform distribution and spending charts
+- **vite-plugin-pwa** — installable on desktop and mobile, works offline
+- **Trystero** — serverless P2P sync via WebRTC (signaling over public Nostr relays), end-to-end encrypted
+- **WebCrypto** — encrypted AES-256-GCM backups with passphrase
+- **SheetJS** — ODS/XLSX spreadsheet import
 
-## Comandi
+## Commands
 
 ```bash
-bun install          # o npm install
-bun run dev          # server di sviluppo (localhost)
-bun run build        # build di produzione in dist/ + service worker PWA
-bun run preview      # anteprima della build
-bun run import:ods   # converte data/*.ods in data/import.json per l'app
+bun install          # or npm install
+bun run dev          # development server (localhost)
+bun run build        # production build in dist/ + PWA service worker
+bun run preview      # preview the production build
+bun run import:ods   # convert data/collection.ods into data/import.json
 ```
 
-## Primo avvio
+## Getting Started
 
-1. `bun run dev` → apri `http://localhost:5173`
-2. Tab **Backup** → "Importa" → seleziona `data/import.json` (generato dal foglio ODS) oppure direttamente il file `.ods`
-3. Su telefono: servi la build di produzione (es. `bun run preview --host`) e apri l'IP locale dal telefono → "Aggiungi a Home" (iOS/Android)
+1. Run `bun run dev` and open `http://localhost:5173`.
+2. Open the **Backup** tab → **Select file to import** to load a `.json`, `.gcenc`, `.ods`, or `.xlsx` file (or start adding items directly).
+3. On mobile: serve the production build over HTTPS (e.g. GitHub Pages or a reverse proxy) and choose **Add to Home Screen** (iOS/Android).
 
-## Sync P2P (PC ↔ telefono)
+## P2P Sync (Desktop ↔ Mobile)
 
-Tab **Sync** → scegli un **nome stanza segreto** (lo stesso su entrambi i dispositivi) → Connetti.
-Entrambi i dispositivi devono avere l'app aperta; le modifiche si propagano via WebRTC diretto, senza server e in E2E. Ultima-scrittura-vince per singola riga (`updatedAt`).
+Open the **Sync** tab → choose or generate a **secret room name** (the same on both devices) → click **Connect**.
+Both devices must have the app open; changes sync directly over end-to-end encrypted WebRTC with no central server, using per-row last-write-wins (`updatedAt`).
 
-## Backup
+## Backups
 
-Su iOS il sistema può svuotare i dati delle PWA poco usate: fai regolarmente un backup dalla tab **Backup** (JSON in chiaro o `.gcenc` cifrato AES-256-GCM con passphrase — il file è illeggibile senza la chiave).
+On iOS, the OS may evict storage for infrequently used PWAs. Export a backup regularly from the **Backup** tab (plain JSON or passphrase-encrypted `.gcenc` using AES-256-GCM).
 
-## Struttura
+## Project Structure
 
 ```
 src/
   lib/
-    types.ts        # schema dati (da colonne del foglio ODS)
-    db.ts           # Dexie + live queries -> Svelte store
-    entities.ts     # config colonne per le tabelle CRUD
-    stats.ts        # calcoli statistiche
-    import-ods.ts   # parser ODS/XLSX (condiviso con lo script CLI)
-    crypto.ts       # export/import cifrato (PBKDF2 + AES-GCM)
-    sync.svelte.ts  # sync P2P Trystero (LWW per riga)
-    components/     # EntityTable (CRUD generico), Stats, Backup, SyncPanel
+    types.ts        # data schema
+    db.ts           # Dexie + live queries -> Svelte stores
+    entities.ts     # column config for generic CRUD tables
+    stats.ts        # statistics calculations
+    import-ods.ts   # ODS/XLSX parser (shared with CLI script)
+    crypto.ts       # encrypted export/import (PBKDF2 + AES-GCM)
+    sync.svelte.ts  # Trystero P2P sync (per-row LWW)
+    components/     # EntityTable (generic CRUD), Stats, Backup, SyncPanel
 scripts/
-  import-ods.ts     # CLI: ODS -> data/import.json
-data/               # foglio originale + JSON importato
+  import-ods.ts     # CLI: ODS/XLSX -> data/import.json
+data/               # local spreadsheets and exported JSON (gitignored)
 ```

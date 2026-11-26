@@ -1,78 +1,75 @@
 import type { Game, Collector, Console } from "./types";
-export { euro } from "./format";
+export { formatCurrency } from "./format";
 
-export interface PerPiattaforma {
-  piattaforma: string;
-  titoli: number;
-  spesa: number;
-  prezzoMedio: number; // media sui soli titoli con prezzo
+export interface PlatformStats {
+  platform: string;
+  titles: number;
+  spend: number;
+  avgPrice: number; // average across priced titles only
 }
 
-export function perPiattaforma(giochi: Game[]): PerPiattaforma[] {
-  const mappa = new Map<string, { n: number; conPrezzo: number; spesa: number }>();
-  for (const g of giochi) {
-    const chiave = g.piattaforma || "—";
-    const e = mappa.get(chiave) ?? { n: 0, conPrezzo: 0, spesa: 0 };
+export function byPlatform(games: Game[]): PlatformStats[] {
+  const map = new Map<string, { n: number; priced: number; spend: number }>();
+  for (const g of games) {
+    const key = g.platform || "—";
+    const e = map.get(key) ?? { n: 0, priced: 0, spend: 0 };
     e.n++;
-    if (g.pagato != null) {
-      e.conPrezzo++;
-      e.spesa += g.pagato;
+    if (g.paid != null) {
+      e.priced++;
+      e.spend += g.paid;
     }
-    mappa.set(chiave, e);
+    map.set(key, e);
   }
-  return [...mappa.entries()]
-    .map(([piattaforma, { n, conPrezzo, spesa }]) => ({
-      piattaforma,
-      titoli: n,
-      spesa,
-      prezzoMedio: conPrezzo > 0 ? spesa / conPrezzo : 0
+  return [...map.entries()]
+    .map(([platform, { n, priced, spend }]) => ({
+      platform,
+      titles: n,
+      spend,
+      avgPrice: priced > 0 ? spend / priced : 0
     }))
-    .sort((a, b) => b.titoli - a.titoli || a.piattaforma.localeCompare(b.piattaforma));
+    .sort((a, b) => b.titles - a.titles || a.platform.localeCompare(b.platform));
 }
 
-type Pezzo = Game | Collector | Console;
-const spesaDi = (p: Pezzo): number | null => ("pagato" in p ? p.pagato : p.pagata) ?? null;
-const dataDi = (p: Pezzo): string | null => ("acquistatoIl" in p ? p.acquistatoIl : p.acquistataIl) ?? null;
+type Item = Game | Collector | Console;
 
-export function riepilogo(giochi: Game[], collector: Collector[], consoles: Console[]) {
-  const pezzi: Pezzo[] = [...giochi, ...collector, ...consoles];
-  const sigillatoDi = (p: Pezzo) => ("sigillato" in p ? p.sigillato : p.sigillata);
-  const completoDi = (p: Pezzo) => ("completo" in p ? p.completo : "completa" in p ? p.completa : false);
-  const conPrezzo = pezzi.map(spesaDi).filter((v): v is number => v != null);
-  const spesaTot = conPrezzo.reduce((s, v) => s + v, 0);
+export function getSummary(games: Game[], collectors: Collector[], consoles: Console[]) {
+  const items: Item[] = [...games, ...collectors, ...consoles];
+  const isComplete = (p: Item) => ("complete" in p ? p.complete : false);
+  const priced = items.map((p) => p.paid ?? null).filter((v): v is number => v != null);
+  const totalSpend = priced.reduce((s, v) => s + v, 0);
   return {
-    totaleTitoli: giochi.length,
-    totaleCollector: collector.length,
-    totaleConsole: consoles.length,
-    totalePezzi: pezzi.length,
-    spesaTotale: spesaTot,
-    prezzoMedio: conPrezzo.length ? spesaTot / conPrezzo.length : 0,
-    sigillati: pezzi.filter(sigillatoDi).length,
-    completi: pezzi.filter(completoDi).length,
-    steelbook: giochi.filter((g) => g.steelbook).length,
-    regali: giochi.filter((g) => g.regalo).length
+    totalTitles: games.length,
+    totalCollectors: collectors.length,
+    totalConsoles: consoles.length,
+    totalItems: items.length,
+    totalSpend,
+    avgPrice: priced.length ? totalSpend / priced.length : 0,
+    sealed: items.filter((p) => p.sealed).length,
+    complete: items.filter(isComplete).length,
+    steelbook: games.filter((g) => g.steelbook).length,
+    gifts: games.filter((g) => g.gift).length
   };
 }
 
-/** Spesa per anno di acquisto, divisa per categoria */
-export function spesaPerAnno(giochi: Game[], collector: Collector[], consoles: Console[]) {
-  const anni = new Map<string, { giochi: number; collector: number; console: number }>();
-  const aggiungi = (p: Pezzo, cat: "giochi" | "collector" | "console") => {
-    const anno = /^(\d{4})/.exec(dataDi(p) ?? "")?.[1];
-    const spesa = spesaDi(p);
-    if (!anno || spesa == null) return;
-    const e = anni.get(anno) ?? { giochi: 0, collector: 0, console: 0 };
-    e[cat] += spesa;
-    anni.set(anno, e);
+/** Spending by purchase year, broken down by category */
+export function spendingByYear(games: Game[], collectors: Collector[], consoles: Console[]) {
+  const years = new Map<string, { games: number; collectors: number; consoles: number }>();
+  const add = (p: Item, cat: "games" | "collectors" | "consoles") => {
+    const year = /^(\d{4})/.exec(p.purchasedAt ?? "")?.[1];
+    const spend = p.paid ?? null;
+    if (!year || spend == null) return;
+    const e = years.get(year) ?? { games: 0, collectors: 0, consoles: 0 };
+    e[cat] += spend;
+    years.set(year, e);
   };
-  giochi.forEach((p) => aggiungi(p, "giochi"));
-  collector.forEach((p) => aggiungi(p, "collector"));
-  consoles.forEach((p) => aggiungi(p, "console"));
-  const ordinati = [...anni.entries()].sort(([a], [b]) => a.localeCompare(b));
+  games.forEach((p) => add(p, "games"));
+  collectors.forEach((p) => add(p, "collectors"));
+  consoles.forEach((p) => add(p, "consoles"));
+  const sorted = [...years.entries()].sort(([a], [b]) => a.localeCompare(b));
   return {
-    anni: ordinati.map(([a]) => a),
-    giochi: ordinati.map(([, v]) => v.giochi),
-    collector: ordinati.map(([, v]) => v.collector),
-    console: ordinati.map(([, v]) => v.console)
+    years: sorted.map(([y]) => y),
+    games: sorted.map(([, v]) => v.games),
+    collectors: sorted.map(([, v]) => v.collectors),
+    consoles: sorted.map(([, v]) => v.consoles)
   };
 }
